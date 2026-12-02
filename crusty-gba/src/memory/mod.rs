@@ -9,6 +9,8 @@ pub trait Memory {
     fn write_word(&mut self, address: usize, block: u32) -> Result<(), MemoryError>;
     fn write_halfword(&mut self, address: usize, block: u32) -> Result<(), MemoryError>;
     fn write_byte(&mut self, address: usize, block: u32) -> Result<(), MemoryError>;
+    fn copy_word(&mut self, source: usize, dest: usize) -> Result<(), MemoryError>;
+    fn copy_halfword(&mut self, source: usize, dest: usize) -> Result<(), MemoryError>;
     fn is_dma_enabled(&self) -> bool;
 }
 

@@ -3,7 +3,7 @@ use core::fmt;
 use tracing::{info, trace};
 
 use crate::{memory::{Memory, MemoryError}, utils::{Bitable, bit_is_one_at}};
-use super::dma::{DmaControl, DmaTransfer};
+use super::dma::DmaTransfer;
 use crate::utils::{WORD, HALFWORD, BYTE, KILOBYTE};
 
 const INTERNAL_DMA_CONTROL_0: usize = 0x0000ba;
@@ -51,7 +51,7 @@ pub struct SystemMemory {
     cart_ram: Vec<u32>,
 
     //NOTE: Shouldn't be open yet
-    dma_transfer: VecDeque<DmaTransfer>
+    dma_transfers: VecDeque<DmaTransfer>
 }
 
 impl fmt::Debug for SystemMemory {
@@ -123,12 +123,48 @@ impl Memory for SystemMemory {
         Ok(((res << 24) >> 24) as u32)
     }
 
+    fn copy_word(&mut self, source: usize, dest: usize) -> Result<(), MemoryError> {
+        let source_mem = self.memory_map(source)?;
+        if source_mem.len() < source { return Err(MemoryError::OutOfBounds(source, source_mem.len())) }
+
+        let data = source_mem[source >> 2];
+        let dest_mem = self.memory_map_mut(dest)?;
+        if dest_mem.len() < dest { return Err(MemoryError::OutOfBounds(dest, dest_mem.len())) }
+
+        trace!("Copying data: {:x} from {:x} to {:x}", data, source, dest);
+        dest_mem[dest >> 2] = data;
+        Ok(())
+    }
+
+    fn copy_halfword(&mut self, source: usize, dest: usize) -> Result<(), MemoryError> {
+        let source_mem = self.memory_map(source)?;
+        if source_mem.len() < source { return Err(MemoryError::OutOfBounds(source, source_mem.len())) }
+
+        let data = source_mem[source >> 2];
+        let data = if source & 2 == 2 { data >> 16 } else { data } & 0xffff;
+
+        let dest_mem = self.memory_map_mut(dest)?;
+        if dest_mem.len() < dest { return Err(MemoryError::OutOfBounds(dest, dest_mem.len())) }
+
+        let old_data = dest_mem[dest >> 2];
+        let data = if dest & 2 == 2 {
+            (old_data & 0xffff) | data << 16
+        } else {
+            (old_data & !0xffff) | data
+        };
+
+        trace!("Copying data: {:x} from {:x} to {:x}", data, source, dest);
+        dest_mem[dest >> 2] = data;
+        Ok(())
+    }
+
+    /// If there is a transfer in the que then dma must be enabled
+    /// Maybe this should be renamed something else?
     fn is_dma_enabled(&self) -> bool {
-        let mut enabled = false;
-        enabled = DmaControl::from(self.io_ram[INTERNAL_DMA_CONTROL_0]).dma_enabled || enabled;
-        enabled = DmaControl::from(self.io_ram[INTERNAL_DMA_CONTROL_1]).dma_enabled || enabled;
-        enabled = DmaControl::from(self.io_ram[INTERNAL_DMA_CONTROL_2]).dma_enabled || enabled;
-        enabled = DmaControl::from(self.io_ram[INTERNAL_DMA_CONTROL_3]).dma_enabled || enabled;
+        let mut enabled = self.io_ram[INTERNAL_DMA_CONTROL_0 >> 2].bit_is_high(31);
+        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_1 >> 2].bit_is_high(31);
+        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_2 >> 2].bit_is_high(31);
+        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_3 >> 2].bit_is_high(31);
         enabled
     }
 }
@@ -146,7 +182,7 @@ impl SystemMemory {
             oam: vec![0; 1 * (KILOBYTE / 4)],
             pak_rom: vec![0; 16 * 1],
             cart_ram: vec![0; 16 * 1],
-            dma_transfer: VecDeque::new(),
+            dma_transfers: VecDeque::new(),
         }
     }
 
@@ -162,7 +198,7 @@ impl SystemMemory {
             oam: vec![0; 0],
             pak_rom: vec![0; 0],
             cart_ram: vec![0; 0],
-            dma_transfer: VecDeque::new(),
+            dma_transfers: VecDeque::new(),
         }
     }
 
@@ -238,54 +274,7 @@ impl SystemMemory {
         }
     }
 
-    fn copy_32(mut self, source: usize, dest: usize) -> Result<(), MemoryError> {
-        let source_mem = self.memory_map(source)?;
-        if source_mem.len() < source { return Err(MemoryError::OutOfBounds(source, source_mem.len())) }
 
-        let data = source_mem[source >> 2];
-        let dest_mem = self.memory_map_mut(dest)?;
-        if dest_mem.len() < dest { return Err(MemoryError::OutOfBounds(dest, dest_mem.len())) }
-
-        trace!("Copying data: {:x} from {:x} to {:x}", data, source, dest);
-        dest_mem[dest >> 2] = data;
-        Ok(())
-    }
-
-    fn copy_16(mut self, source: usize, dest: usize) -> Result<(), MemoryError> {
-        let source_mem = self.memory_map(source)?;
-        if source_mem.len() < source { return Err(MemoryError::OutOfBounds(source, source_mem.len())) }
-
-        let data = source_mem[source >> 2];
-        let data = if source & 2 == 2 { data >> 16 } else { data } & 0xffff;
-
-        let dest_mem = self.memory_map_mut(dest)?;
-        if dest_mem.len() < dest { return Err(MemoryError::OutOfBounds(dest, dest_mem.len())) }
-
-        let old_data = dest_mem[dest >> 2];
-        let data = if dest & 2 == 2 {
-            (old_data & 0xffff) | data << 16
-        } else {
-            (old_data & !0xffff) | data
-        };
-
-        trace!("Copying data: {:x} from {:x} to {:x}", data, source, dest);
-        dest_mem[dest >> 2] = data;
-        Ok(())
-    }
-
-    pub fn is_dma_enabled_2(&self) -> bool {
-        let mut enabled = false;
-        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_0 >> 2].bit_is_high(31);
-        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_1 >> 2].bit_is_high(31);
-        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_2 >> 2].bit_is_high(31);
-        enabled |= self.io_ram[INTERNAL_DMA_CONTROL_3 >> 2].bit_is_high(31);
-        enabled
-    }
-
-    // should return cycles run
-    pub fn run_dma(&mut self) -> Result<u32, MemoryError> {
-        todo!()
-    }
 
     //TODO: Make another that isn't mut?
     // deal with lifetimes later
