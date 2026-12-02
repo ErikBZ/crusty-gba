@@ -9,6 +9,7 @@ pub const WORD: u32 = 0xffffffff;
 pub const HALFWORD: u32 = 0xffff;
 pub const BYTE: u32 = 0xff;
 
+#[derive(Debug, PartialEq)]
 pub enum DataSize {
     Word,
     Halfword,
@@ -24,7 +25,7 @@ impl DataSize {
         }
     }
 
-    pub fn size_in_u32(&self) -> u32 {
+    pub fn size(&self) -> u32 {
         match self {
             Self::Word => 4,
             Self::Halfword => 2,

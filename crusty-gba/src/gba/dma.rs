@@ -1,7 +1,13 @@
 use crate::{memory::Memory, utils::Bitable};
-use crate::utils::io_registers::dma;
+use crate::utils::{
+    DataSize,
+    io_registers::dma
+};
 use tracing::error;
+use tracing_subscriber::registry::Data;
 
+const MAX_DMA_3_WORD_COUNT: u32 = 0x10000;
+const MAX_DMA_WORD_COUNT: u32 = 0x4000;
 const DMA_CNT_REGISTERS_L: [usize; 4] = [
     dma::DMA_0_CNT_L,
     dma::DMA_1_CNT_L,
@@ -30,33 +36,83 @@ const DMA_DEST_REGISTERS: [usize; 4] = [
     dma::DMA_3_DAD,
 ];
 
+#[derive(Debug, PartialEq)]
+enum AddrControl {
+    Inc,
+    Dec,
+    Fixed,
+    IncRepeat
+}
+
+impl From<u32> for AddrControl {
+    /// Assumes that the value is at the least significat bits already
+    fn from(value: u32) -> Self {
+        match value & 0b11 {
+            0b00 => Self::Inc,
+            0b01 => Self::Dec,
+            0b10 => Self::Fixed,
+            // This is prohibited in Source Addr
+            0b11 => Self::IncRepeat,
+            _ => unreachable!()
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum DmaTiming {
+    Immediately,
+    Vblank,
+    Hblank,
+    Special,
+}
+
+impl From<u32> for DmaTiming {
+     fn from(value: u32) -> Self {
+        match value & 0b11 {
+            0b00 => Self::Immediately,
+            0b01 => Self::Vblank,
+            0b10 => Self::Hblank,
+            0b11 => Self::Special,
+            _ => unreachable!()
+        }
+    }
+}
+
+
+#[derive(Debug, PartialEq)]
 pub(super) struct DmaControl {
-    pub destination_control: u32,
-    pub source_control: u32,
+    destination_control: AddrControl,
+    source_control: AddrControl,
     pub dma_repeat: bool,
-    pub dma_tfx_type: bool,
+    dma_tfx_type: DataSize,
     pub gma_pak_drq: bool,
-    pub dma_start_timing: u32,
+    dma_start_timing: DmaTiming,
     pub irq: bool,
     pub dma_enabled: bool,
 }
 
 impl From<u32> for DmaControl {
     fn from(value: u32) -> Self {
-        let source_control = (value >> 7) & 0b11;
-        if source_control >= 3 {
-            unreachable!()
+        let destination_control = AddrControl::from(value >> 5);
+        let source_control = AddrControl::from(value >> 7);
+        if source_control == AddrControl::IncRepeat {
+            error!("Dma Control's source_control field cannot be set to IncRepeat")
         }
+        let dma_tfx_type = if value.bit_is_high(10) {
+            DataSize::Word 
+        } else {
+            DataSize::Halfword
+        };
+        let dma_start_timing = DmaTiming::from(value >> 12);
+
 
         DmaControl {
-            // 0 = Inc, 1 = Dec, 2 = Fixed, 3 = Impossible
             source_control,
-            // 0 = Inc, 1 = Dec, 2 = Fixed, 3 = Inc/Reload
-            destination_control: (value >> 5) & 0b11,
+            destination_control,
+            dma_tfx_type,
+            dma_start_timing,
             dma_repeat: value.bit_is_high(9),
-            dma_tfx_type: value.bit_is_high(10),
             gma_pak_drq: value.bit_is_high(11),
-            dma_start_timing: (value >> 12) & 0b11,
             irq: value.bit_is_high(14),
             dma_enabled: value.bit_is_high(15),
         }
@@ -65,47 +121,81 @@ impl From<u32> for DmaControl {
 
 #[derive(PartialEq, Debug)]
 pub struct DmaTransfer {
-    step: u32,
-    src_direction: i32,
-    dst_direction: i32,
+    step: DataSize,
+    src_direction: AddrControl,
+    dst_direction: AddrControl,
+    count: u32,
     src: u32,
     dst: u32,
 }
 
 
 impl Iterator for DmaTransfer {
-    type Item = (u32, u32, u32);
+    type Item = (u32, u32);
 
     /// ().0 is the source address, and ().1 is the destination address
     fn next(&mut self) -> Option<Self::Item> {
-        todo!()
+        if self.count() == 0 {
+            return None
+        }
+        // to be returned
+        let src = self.src;
+        let dst = self.dst;
+
+        // updating for next step
+        let size = self.step.size();
+        match self.src_direction {
+            AddrControl::Inc => self.src = self.src.saturating_add(size),
+            AddrControl::Dec => self.src = self.src.saturating_sub(size),
+            AddrControl::Fixed => (),
+            AddrControl::IncRepeat => unreachable!()
+        };
+        match self.dst_direction {
+            AddrControl::Inc => self.dst = self.dst.saturating_add(size),
+            AddrControl::Dec => self.dst = self.dst.saturating_sub(size),
+            AddrControl::Fixed => (),
+            AddrControl::IncRepeat => self.dst = self.dst.saturating_add(size),
+        };
+        self.count = self.count.saturating_sub(1);
+
+        Some((src, dst))
     }
 }
 
 impl DmaTransfer {
-    fn create_dma_transfer(src: u32, dst: u32, word: u32, cnt: DmaControl, dma_priority: u32) -> Self {
+    // NOTE: This create will front load the checks instead of returning a result with the matching
+    // error
+    fn create_dma_transfer(src: u32, dst: u32, word: u32, cnt: DmaControl, dma_priority: u32) -> Option<Self> {
         // need to check dma_priority
         // 0 = internal -> internal
         // 1 = internal -> any
         // 2 = internal -> any
         // 3 = any -> any
-        let step = if cnt.dma_tfx_type { 4 } else { 2 };
-        if dma_priority < 3 && word > 0x4000 {
+        if dma_priority < 3 && word > MAX_DMA_WORD_COUNT {
             error!("Dma Priority cannot be: {} and have word count higher than 0x4000", dma_priority);
+            return None
         }
-        if dma_priority >= 3 && word > 0x10000 {
+        if dma_priority >= 3 && word > MAX_DMA_3_WORD_COUNT {
             error!("Dma Priority cannot be: 3 and have word count higher than 0x10000");
+            return None
         }
 
-        let src_direction = if cnt.source_control == 0 { 1 } else { -1 };
-        let dst_direction = if cnt.destination_control == 0 || cnt.destination_control == 3 { 1 } else { -1 };
-        DmaTransfer {
-            step,
-            src_direction,
-            dst_direction,
+        let count = if word == 0 && dma_priority < 3 {
+            MAX_DMA_WORD_COUNT
+        } else if word == 0 && dma_priority >= 3 {
+            MAX_DMA_3_WORD_COUNT
+        } else {
+            word
+        };
+
+        Some(DmaTransfer {
+            step: cnt.dma_tfx_type,
+            src_direction: cnt.source_control,
+            dst_direction: cnt.destination_control,
+            count,
             src,
             dst
-        }
+        })
     }
 
     pub fn get_first_enabled_transfer(ram: &impl Memory) -> Option<DmaTransfer> {
@@ -123,9 +213,56 @@ impl DmaTransfer {
                     continue;
                 }
 
-                return Some(DmaTransfer::create_dma_transfer(dma_src, dma_dest, cnt_low, dma_cnt, i as u32))
+                return DmaTransfer::create_dma_transfer(dma_src, dma_dest, cnt_low, dma_cnt, i as u32)
             }
         }
         None
+    }
+}
+
+mod test {
+    #![allow(unused)]
+    use crate::gba::dma::{DmaControl, DmaTransfer, AddrControl, DmaTiming};
+    use crate::utils::DataSize;
+
+    #[test]
+    fn test_create_dma_control_one() {
+        let cnt = DmaControl::from(0x8600);
+        assert_eq!(
+            cnt,
+            DmaControl {
+                destination_control: AddrControl::Inc,
+                source_control: AddrControl::Inc,
+                dma_repeat: true,
+                dma_tfx_type: DataSize::Word,
+                gma_pak_drq: false,
+                dma_start_timing: DmaTiming::Immediately,
+                irq: false,
+                dma_enabled: true
+            }
+        )
+    }
+
+    #[test]
+    fn test_create_dma_transfer_good_0() {
+        let cnt = DmaControl::from(0x8600);
+        let tfx = DmaTransfer::create_dma_transfer(
+            0x4000000,
+            0x8000000,
+            0x1000,
+            cnt,
+            0
+        );
+        assert_eq!(
+            tfx,
+            Some(DmaTransfer {
+                step: DataSize::Word,
+                count: 0x1000,
+                src: 0x4000000,
+                dst: 0x8000000,
+                src_direction: AddrControl::Inc,
+                dst_direction: AddrControl::Inc,
+            })
+        )
     }
 }
