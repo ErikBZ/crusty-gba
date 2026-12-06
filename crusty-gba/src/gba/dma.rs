@@ -4,7 +4,6 @@ use crate::utils::{
     io_registers::dma
 };
 use tracing::error;
-use tracing_subscriber::registry::Data;
 
 const MAX_DMA_3_WORD_COUNT: u32 = 0x10000;
 const MAX_DMA_WORD_COUNT: u32 = 0x4000;
@@ -135,7 +134,7 @@ impl Iterator for DmaTransfer {
 
     /// ().0 is the source address, and ().1 is the destination address
     fn next(&mut self) -> Option<Self::Item> {
-        if self.count() == 0 {
+        if self.count == 0 {
             return None
         }
         // to be returned
@@ -226,7 +225,7 @@ mod test {
     use crate::utils::DataSize;
 
     #[test]
-    fn test_create_dma_control_one() {
+    fn create_dma_control_one() {
         let cnt = DmaControl::from(0x8600);
         assert_eq!(
             cnt,
@@ -242,6 +241,61 @@ mod test {
             }
         )
     }
+
+    #[test]
+    fn create_dma_control_src_dec_dst_dec() {
+        let cnt = DmaControl::from(0x80a0);
+        assert_eq!(
+            cnt,
+            DmaControl {
+                destination_control: AddrControl::Dec,
+                source_control: AddrControl::Dec,
+                dma_repeat: false,
+                dma_tfx_type: DataSize::Halfword,
+                gma_pak_drq: false,
+                dma_start_timing: DmaTiming::Immediately,
+                irq: false,
+                dma_enabled: true
+            }
+        )
+    }
+
+    #[test]
+    fn create_dma_control_src_fixed_dst_fixed() {
+        let cnt = DmaControl::from(0x1740);
+        assert_eq!(
+            cnt,
+            DmaControl {
+                destination_control: AddrControl::Fixed,
+                source_control: AddrControl::Fixed,
+                dma_repeat: true,
+                dma_tfx_type: DataSize::Word,
+                gma_pak_drq: false,
+                dma_start_timing: DmaTiming::Vblank,
+                irq: false,
+                dma_enabled: false
+            }
+        )
+    }
+
+    #[test]
+    fn create_dma_control_src_fixed_dst_inc_repeat() {
+        let cnt = DmaControl::from(0xf760);
+        assert_eq!(
+            cnt,
+            DmaControl {
+                destination_control: AddrControl::IncRepeat,
+                source_control: AddrControl::Fixed,
+                dma_repeat: true,
+                dma_tfx_type: DataSize::Word,
+                gma_pak_drq: false,
+                dma_start_timing: DmaTiming::Special,
+                irq: true,
+                dma_enabled: true
+            }
+        )
+    }
+
 
     #[test]
     fn test_create_dma_transfer_good_0() {
@@ -265,4 +319,92 @@ mod test {
             })
         )
     }
+
+    // Source Control = Inc
+    // Destination Control = Inc
+    #[test]
+    fn test_dma_transfer_iterate_inc_inc() {
+        let cnt = DmaControl::from(0x8600);
+        println!("{:?}", cnt);
+        let tfx = DmaTransfer::create_dma_transfer(
+            0x4000000,
+            0x8000000,
+            0x2,
+            cnt,
+            0
+        );
+        assert!(tfx.is_some());
+        let mut tfx = tfx.unwrap();
+
+        assert_eq!(tfx.next(), Some((0x4000000, 0x8000000)));
+        assert_eq!(tfx.next(), Some((0x4000004, 0x8000004)));
+        assert_eq!(tfx.next(), None);
+    }
+
+    // Source Control = Dec
+    // Destination Control = Dec
+    #[test]
+    fn test_dma_transfer_iterate_dec_dec() {
+        let cnt = DmaControl::from(0x86a0);
+        println!("{:?}", cnt);
+        let tfx = DmaTransfer::create_dma_transfer(
+            0x4000008,
+            0x8000008,
+            0x3,
+            cnt,
+            0
+        );
+        assert!(tfx.is_some());
+        let mut tfx = tfx.unwrap();
+
+        assert_eq!(tfx.next(), Some((0x4000008, 0x8000008)));
+        assert_eq!(tfx.next(), Some((0x4000004, 0x8000004)));
+        assert_eq!(tfx.next(), Some((0x4000000, 0x8000000)));
+        assert_eq!(tfx.next(), None);
+    }
+
+    // Source Control = Fixed
+    // Destination Control = Fixed
+    #[test]
+    fn test_dma_transfer_iterate_fixed_fixed() {
+        let cnt = DmaControl::from(0x8740);
+        println!("{:?}", cnt);
+        let tfx = DmaTransfer::create_dma_transfer(
+            0x4000000,
+            0x8000008,
+            0x3,
+            cnt,
+            0
+        );
+        assert!(tfx.is_some());
+        let mut tfx = tfx.unwrap();
+
+        assert_eq!(tfx.next(), Some((0x4000000, 0x8000008)));
+        assert_eq!(tfx.next(), Some((0x4000000, 0x8000008)));
+        assert_eq!(tfx.next(), Some((0x4000000, 0x8000008)));
+        assert_eq!(tfx.next(), None);
+    }
+
+    // Source Control = Inc
+    // Destination Control = Inc/Repeat
+    #[test]
+    fn test_dma_transfer_iterate_inc_inc_repeat() {
+        let cnt = DmaControl::from(0x8660);
+        println!("{:?}", cnt);
+        let tfx = DmaTransfer::create_dma_transfer(
+            0x4000000,
+            0x8000008,
+            0x3,
+            cnt,
+            0
+        );
+        assert!(tfx.is_some());
+        let mut tfx = tfx.unwrap();
+
+        assert_eq!(tfx.next(), Some((0x4000000, 0x8000008)));
+        assert_eq!(tfx.next(), Some((0x4000004, 0x800000c)));
+        assert_eq!(tfx.next(), Some((0x4000008, 0x8000010)));
+        assert_eq!(tfx.next(), None);
+    }
+
 }

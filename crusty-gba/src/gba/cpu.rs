@@ -500,12 +500,8 @@ impl Cpu {
 
     pub fn tick(&mut self, ram: &mut impl Memory) {
         if let Some(ref mut t) = self.active_dma_tfx {
-            if let Some((src, dst, size)) = t.next() {
-                if size == 4 {
+            if let Some((src, dst)) = t.next() {
 
-                } else {
-
-                }
             } else {
                 self.active_dma_tfx = None;
             }
