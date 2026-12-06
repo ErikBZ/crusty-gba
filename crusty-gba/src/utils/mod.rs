@@ -9,6 +9,31 @@ pub const WORD: u32 = 0xffffffff;
 pub const HALFWORD: u32 = 0xffff;
 pub const BYTE: u32 = 0xff;
 
+#[derive(Debug, PartialEq)]
+pub enum DataSize {
+    Word,
+    Halfword,
+    Byte
+}
+
+impl DataSize {
+    pub fn mask(&self) -> u32 {
+        match self {
+            Self::Word => WORD,
+            Self::Halfword => HALFWORD,
+            Self::Byte => BYTE,
+        }
+    }
+
+    pub fn size(&self) -> u32 {
+        match self {
+            Self::Word => 4,
+            Self::Halfword => 2,
+            Self::Byte => 1,
+        }
+    }
+}
+
 // Returns true if the bit at x is 1
 /// Use u32.bit_is_high instead
 #[deprecated]

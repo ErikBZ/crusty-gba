@@ -235,5 +235,17 @@ impl Memory for TestMemory {
         };
         Ok(res as u32)
     }
+
+    fn is_dma_enabled(&self) -> bool {
+        false
+    }
+
+    fn copy_halfword(&mut self, _source: usize, _dest: usize) -> Result<(), MemoryError> {
+        todo!()
+    }
+
+    fn copy_word(&mut self, _source: usize, _dest: usize) -> Result<(), MemoryError> {
+        todo!()    
+    }
 }
 

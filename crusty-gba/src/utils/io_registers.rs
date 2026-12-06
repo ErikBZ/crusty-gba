@@ -1,4 +1,23 @@
 #![allow(unused)]
+pub mod dma {
+    pub const DMA_0_SAD: usize = 0x40000b0;
+    pub const DMA_0_DAD: usize = 0x40000b4;
+    pub const DMA_0_CNT_L: usize = 0x40000b8;
+    pub const DMA_0_CNT_H: usize = 0x40000ba;
+    pub const DMA_1_SAD: usize = 0x40000bc;
+    pub const DMA_1_DAD: usize = 0x40000c0;
+    pub const DMA_1_CNT_L: usize = 0x40000c4;
+    pub const DMA_1_CNT_H: usize = 0x40000c6;
+    pub const DMA_2_SAD: usize = 0x40000c8;
+    pub const DMA_2_DAD: usize = 0x40000cc;
+    pub const DMA_2_CNT_L: usize = 0x40000d0;
+    pub const DMA_2_CNT_H: usize = 0x40000d2;
+    pub const DMA_3_SAD: usize = 0x40000d4;
+    pub const DMA_3_DAD: usize = 0x40000d8;
+    pub const DMA_3_CNT_L: usize = 0x40000dc;
+    pub const DMA_3_CNT_H: usize = 0x40000de;
+}
+
 pub const DISP_CONTROL: usize = 0x4000000;
 pub const DISP_STAT: usize = 0x4000004;
 pub const V_COUNT: usize = 0x4000006;
@@ -53,22 +72,7 @@ pub const SOUND_BIAS: usize = 0x4000088;
 pub const WAVE_RAM: usize = 0x4000090;
 pub const FIFO_A: usize = 0x40000a0;
 pub const FIFO_B: usize = 0x40000a4;
-pub const DMA_0_SAD: usize = 0x40000b0;
-pub const DMA_0_DAD: usize = 0x40000b4;
-pub const DMA_0_CNT_L: usize = 0x40000b8;
-pub const DMA_0_CNT_H: usize = 0x40000ba;
-pub const DMA_1_SAD: usize = 0x40000bc;
-pub const DMA_1_DAD: usize = 0x40000c0;
-pub const DMA_1_CNT_L: usize = 0x40000c4;
-pub const DMA_1_CNT_H: usize = 0x40000c6;
-pub const DMA_2_SAD: usize = 0x40000c8;
-pub const DMA_2_DAD: usize = 0x40000cc;
-pub const DMA_2_CNT_L: usize = 0x40000d0;
-pub const DMA_2_CNT_H: usize = 0x40000d2;
-pub const DMA_3_SAD: usize = 0x40000d4;
-pub const DMA_3_DAD: usize = 0x40000d8;
-pub const DMA_3_CNT_L: usize = 0x40000dc;
-pub const DMA_3_CNT_H: usize = 0x40000de;
+
 pub const TIMER_0_CNT_L: usize = 0x4000100;
 pub const TIMER_0_CNT_H: usize = 0x4000102;
 pub const TIMER_1_CNT_L: usize = 0x4000104;

@@ -1,3 +1,4 @@
+use crate::gba::dma::DmaTransfer;
 use crate::gba::error::InstructionDecodeError;
 use crate::gba::thumb::Thumb;
 use crate::gba::{CPSR_FIQ, CPSR_IRQ, Operation};
@@ -98,7 +99,9 @@ pub struct Cpu {
     // // NOTE: Make this instruction_addr
     // pub inst_addr: usize,
     pub cycles: u32,
+    pub active_dma_tfx: Option<DmaTransfer>,
     /// The key is the instruction, and the value is the saved cpsr
+    #[deprecated]
     pub interrupt_entries: HashMap<usize, CpuMode>
 }
 
@@ -181,6 +184,7 @@ impl Cpu {
             fetch: 0x0,
             decode: 0x0,
             cycles: init_cycles,
+            active_dma_tfx: None,
             interrupt_entries: HashMap::new(),
         }
     }
@@ -404,6 +408,7 @@ impl Cpu {
         self.cpsr |= carry;
     }
 
+    #[deprecated]
     pub fn add_interrupt_entry(&mut self, address: usize, mode: CpuMode) {
         self.interrupt_entries.insert(address, mode);
     }
@@ -494,6 +499,36 @@ impl Cpu {
     }
 
     pub fn tick(&mut self, ram: &mut impl Memory) {
+        // TODO: Move this out of cpu. Cpu should only run instructions
+        if let Some(ref mut t) = self.active_dma_tfx {
+            if let Some((src, dst)) = t.next() {
+                if t.cnt.dma_tfx_type.size() ==  2 {
+                    ram.copy_halfword(src, dst);
+                } else {
+                    ram.copy_word(src, dst);
+                }
+            } else {
+                // TODO: Check IncRepeat here
+                debug!("Dma Transfer has finished!");
+                self.active_dma_tfx = None;
+            }
+            return;
+        }
+
+        if ram.is_dma_enabled() {
+            let tfx = DmaTransfer::get_first_enabled_transfer(ram);
+            if let Some(tfx) = tfx {
+                self.active_dma_tfx = Some(tfx);
+                debug!("Starting run of dma transfer: {:?}", self.active_dma_tfx);
+            } else {
+                error!("DMA is enabled but no transfer was found!");
+                unreachable!()
+            }
+            // Get DMA Transfer? Or set it?
+            // Maybe add an Option<DmaTransfer> object?
+            return;
+        }
+
         // NOTE: Refactor now that PC updates after an instruction runs
         let inst = self.decode;
         let next_inst = if self.is_thumb_mode() {
