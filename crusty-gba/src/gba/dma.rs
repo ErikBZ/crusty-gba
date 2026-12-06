@@ -3,7 +3,10 @@ use crate::utils::{
     DataSize,
     io_registers::dma
 };
-use tracing::error;
+use tracing::{
+    error,
+    warn
+};
 
 const MAX_DMA_3_WORD_COUNT: u32 = 0x10000;
 const MAX_DMA_WORD_COUNT: u32 = 0x4000;
@@ -83,9 +86,9 @@ pub(super) struct DmaControl {
     destination_control: AddrControl,
     source_control: AddrControl,
     pub dma_repeat: bool,
-    dma_tfx_type: DataSize,
+    pub dma_tfx_type: DataSize,
     pub gma_pak_drq: bool,
-    dma_start_timing: DmaTiming,
+    pub dma_start_timing: DmaTiming,
     pub irq: bool,
     pub dma_enabled: bool,
 }
@@ -120,9 +123,7 @@ impl From<u32> for DmaControl {
 
 #[derive(PartialEq, Debug)]
 pub struct DmaTransfer {
-    step: DataSize,
-    src_direction: AddrControl,
-    dst_direction: AddrControl,
+    pub cnt: DmaControl,
     count: u32,
     src: u32,
     dst: u32,
@@ -142,14 +143,14 @@ impl Iterator for DmaTransfer {
         let dst = self.dst;
 
         // updating for next step
-        let size = self.step.size();
-        match self.src_direction {
+        let size = self.cnt.dma_tfx_type.size();
+        match self.cnt.source_control {
             AddrControl::Inc => self.src = self.src.saturating_add(size),
             AddrControl::Dec => self.src = self.src.saturating_sub(size),
             AddrControl::Fixed => (),
             AddrControl::IncRepeat => unreachable!()
         };
-        match self.dst_direction {
+        match self.cnt.destination_control {
             AddrControl::Inc => self.dst = self.dst.saturating_add(size),
             AddrControl::Dec => self.dst = self.dst.saturating_sub(size),
             AddrControl::Fixed => (),
@@ -187,14 +188,7 @@ impl DmaTransfer {
             word
         };
 
-        Some(DmaTransfer {
-            step: cnt.dma_tfx_type,
-            src_direction: cnt.source_control,
-            dst_direction: cnt.destination_control,
-            count,
-            src,
-            dst
-        })
+        Some(DmaTransfer {cnt, count, src, dst})
     }
 
     pub fn get_first_enabled_transfer(ram: &impl Memory) -> Option<DmaTransfer> {
@@ -212,9 +206,10 @@ impl DmaTransfer {
                     continue;
                 }
 
-                return DmaTransfer::create_dma_transfer(dma_src, dma_dest, cnt_low, dma_cnt, i as u32)
+                Self::create_dma_transfer(dma_src, dma_dest, cnt_low, dma_cnt, i as u32);
             }
         }
+        warn!("Could not find any enabled Dma Control");
         None
     }
 }
@@ -310,12 +305,19 @@ mod test {
         assert_eq!(
             tfx,
             Some(DmaTransfer {
-                step: DataSize::Word,
+                cnt: DmaControl {
+                    destination_control: AddrControl::Inc,
+                    source_control: AddrControl::Inc,
+                    dma_repeat: true,
+                    dma_tfx_type: DataSize::Word,
+                    gma_pak_drq: false,
+                    dma_start_timing: DmaTiming::Immediately,
+                    irq: false,
+                    dma_enabled: true
+                },
                 count: 0x1000,
                 src: 0x4000000,
                 dst: 0x8000000,
-                src_direction: AddrControl::Inc,
-                dst_direction: AddrControl::Inc,
             })
         )
     }
