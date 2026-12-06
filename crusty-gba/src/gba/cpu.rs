@@ -499,18 +499,27 @@ impl Cpu {
     }
 
     pub fn tick(&mut self, ram: &mut impl Memory) {
+        // TODO: Move this out of cpu. Cpu should only run instructions
         if let Some(ref mut t) = self.active_dma_tfx {
             if let Some((src, dst)) = t.next() {
-
+                if t.cnt.dma_tfx_type.size() ==  2 {
+                    ram.copy_halfword(src, dst);
+                } else {
+                    ram.copy_word(src, dst);
+                }
             } else {
+                // TODO: Check IncRepeat here
+                debug!("Dma Transfer has finished!");
                 self.active_dma_tfx = None;
             }
+            return;
         }
 
         if ram.is_dma_enabled() {
             let tfx = DmaTransfer::get_first_enabled_transfer(ram);
             if let Some(tfx) = tfx {
                 self.active_dma_tfx = Some(tfx);
+                debug!("Starting run of dma transfer: {:?}", self.active_dma_tfx);
             } else {
                 error!("DMA is enabled but no transfer was found!");
                 unreachable!()

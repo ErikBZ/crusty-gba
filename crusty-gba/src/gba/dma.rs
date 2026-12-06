@@ -5,7 +5,8 @@ use crate::utils::{
 };
 use tracing::{
     error,
-    warn
+    warn,
+    debug
 };
 
 const MAX_DMA_3_WORD_COUNT: u32 = 0x10000;
@@ -131,7 +132,7 @@ pub struct DmaTransfer {
 
 
 impl Iterator for DmaTransfer {
-    type Item = (u32, u32);
+    type Item = (usize, usize);
 
     /// ().0 is the source address, and ().1 is the destination address
     fn next(&mut self) -> Option<Self::Item> {
@@ -158,7 +159,7 @@ impl Iterator for DmaTransfer {
         };
         self.count = self.count.saturating_sub(1);
 
-        Some((src, dst))
+        Some((src as usize, dst as usize))
     }
 }
 
@@ -188,11 +189,13 @@ impl DmaTransfer {
             word
         };
 
+        debug!("Created tfx with control: {}", dma_priority);
         Some(DmaTransfer {cnt, count, src, dst})
     }
 
     pub fn get_first_enabled_transfer(ram: &impl Memory) -> Option<DmaTransfer> {
         for i in 0..4 {
+            // TODO: This can be reduced to 1 call
             let cnt_low = ram.read_halfword(DMA_CNT_REGISTERS_L[i]);
             let cnt_hi = ram.read_halfword(DMA_CNT_REGISTERS_H[i]);
             let dma_src = ram.read_word(DMA_SOURCE_REGISTERS[i]);
@@ -202,11 +205,12 @@ impl DmaTransfer {
                 let Ok(dma_src) = dma_src && 
                 let Ok(dma_dest) = dma_dest {
                 let dma_cnt = DmaControl::from(cnt_hi);
+
                 if !dma_cnt.dma_enabled {
                     continue;
                 }
 
-                Self::create_dma_transfer(dma_src, dma_dest, cnt_low, dma_cnt, i as u32);
+                return Self::create_dma_transfer(dma_src, dma_dest, cnt_low, dma_cnt, i as u32);
             }
         }
         warn!("Could not find any enabled Dma Control");
