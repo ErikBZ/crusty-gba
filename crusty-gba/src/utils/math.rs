@@ -23,13 +23,13 @@ impl ArmCalculations for u32 {
         let (res, carry, _) = intermediate.arm_add(1);
 
         // Checks for overflow when subtracting
-        let v = ((self^ rhs) & (self ^ res)) >= 0x80000000;
+        let v = ((self ^ rhs) & (self ^ res)) >= 0x80000000;
         (res, carry | i_carry, v)
     }
 
     /// res, c, v
     fn arm_add_carry(self, rhs: u32, carry_in: bool) -> (u32, bool, bool) {
-        let carry_in = if carry_in {1} else {0};
+        let carry_in = if carry_in { 1 } else { 0 };
         let res = self.wrapping_add(rhs).wrapping_add(carry_in);
         let carry = ((self & rhs) | ((self ^ rhs) & !res)) >= 0x80000000;
         let overflow = ((self ^ res) & (rhs ^ res)) & 0x80000000 != 0;
@@ -39,11 +39,11 @@ impl ArmCalculations for u32 {
     /// res, c, v
     fn arm_sub_carry(self, rhs: u32, carry_in: bool) -> (u32, bool, bool) {
         let (intermediate, i_carry) = self.overflowing_add(!rhs);
-        let carry = if carry_in {1} else {0};
+        let carry = if carry_in { 1 } else { 0 };
         let (res, carry, _) = intermediate.arm_add(carry);
 
         // Checks for overflow when subtracting
-        let v = ((self^ rhs) & (self ^ res)) >= 0x80000000;
+        let v = ((self ^ rhs) & (self ^ res)) >= 0x80000000;
         (res, carry | i_carry, v)
     }
 }

@@ -1,15 +1,15 @@
 use super::cpu::{Cpu, LR, PC};
 use super::error::InstructionDecodeError;
-use super::system::{read_cycles_per_32, read_cycles_per_8_16};
+use super::system::{read_cycles_per_8_16, read_cycles_per_32};
 use super::utils::calc_cycles_for_stm_ldm;
-use super::{bit_map_to_array, Operation};
+use super::{Operation, bit_map_to_array};
 
-use crate::gba::cpu::CpuMode;
 use crate::gba::EXCEPTION_VECTOR_SWI;
+use crate::gba::cpu::CpuMode;
+use crate::memory::Memory;
 use crate::utils::shifter::CpuShifter;
 use crate::utils::{ArmCalculations, BYTE, Bitable, HALFWORD, WORD};
-use crate::memory::Memory;
-use tracing::{warn, trace};
+use tracing::{trace, warn};
 
 #[derive(Debug, PartialEq)]
 pub enum Arm {
@@ -27,7 +27,7 @@ pub enum Arm {
     PsrTransferOp(PsrTransferOp),
     HalfwordDataOp(HalfwordDataOp),
     DataProcessingOp(DataProcessingOp),
-    UndefinedInstruction(UndefinedInstruction)
+    UndefinedInstruction(UndefinedInstruction),
 }
 
 impl Operation for Arm {
@@ -55,7 +55,7 @@ impl Operation for Arm {
 impl TryFrom<u32> for Arm {
     type Error = InstructionDecodeError;
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-         if is_multiply(value) {
+        if is_multiply(value) {
             Ok(Self::MultiplyOp(MultiplyOp::from(value)))
         } else if is_multiply_long(value) {
             Ok(Self::MultiplyLongOp(MultiplyLongOp::from(value)))
@@ -101,7 +101,7 @@ impl Operation for UndefinedInstruction {
 
 #[derive(Debug, PartialEq)]
 struct SoftwareInterruptOp {
-    comment: usize
+    comment: usize,
 }
 
 impl Operation for SoftwareInterruptOp {
@@ -127,7 +127,7 @@ impl Operation for SoftwareInterruptOp {
 impl From<u32> for SoftwareInterruptOp {
     fn from(value: u32) -> Self {
         Self {
-            comment: (value & 0xffffff) as usize
+            comment: (value & 0xffffff) as usize,
         }
     }
 }
@@ -230,12 +230,23 @@ impl Operation for DataProcessingOp {
             DataProcessingType::Mvn => !rhs,
             DataProcessingType::And | DataProcessingType::Tst => lhs & rhs,
             DataProcessingType::Eor | DataProcessingType::Teq => lhs ^ rhs,
-            DataProcessingType::Sub | DataProcessingType::Cmp | DataProcessingType::Rsb |
-            DataProcessingType::Add | DataProcessingType::Cmn | DataProcessingType::Adc |
-            DataProcessingType::Sbc | DataProcessingType::Rsc => {
-                let (res, c, v) = if matches!(self.opcode, DataProcessingType::Sub | DataProcessingType::Cmp) {
+            DataProcessingType::Sub
+            | DataProcessingType::Cmp
+            | DataProcessingType::Rsb
+            | DataProcessingType::Add
+            | DataProcessingType::Cmn
+            | DataProcessingType::Adc
+            | DataProcessingType::Sbc
+            | DataProcessingType::Rsc => {
+                let (res, c, v) = if matches!(
+                    self.opcode,
+                    DataProcessingType::Sub | DataProcessingType::Cmp
+                ) {
                     lhs.arm_sub(rhs)
-                } else if matches!(self.opcode, DataProcessingType::Add | DataProcessingType::Cmn) {
+                } else if matches!(
+                    self.opcode,
+                    DataProcessingType::Add | DataProcessingType::Cmn
+                ) {
                     lhs.arm_add(rhs)
                 } else if matches!(self.opcode, DataProcessingType::Rsb) {
                     rhs.arm_sub(lhs)
@@ -255,10 +266,12 @@ impl Operation for DataProcessingOp {
         };
         trace!("{:x} c_out: {}, v_out: {}", res, carry_out, v_status);
 
-        if !matches!(self.opcode, DataProcessingType::Cmp
-            | DataProcessingType::Tst
-            | DataProcessingType::Teq
-            | DataProcessingType::Cmn
+        if !matches!(
+            self.opcode,
+            DataProcessingType::Cmp
+                | DataProcessingType::Tst
+                | DataProcessingType::Teq
+                | DataProcessingType::Cmn
         ) {
             cpu.set_register(self.rd, res);
         }
@@ -293,14 +306,19 @@ impl Operation for DataProcessingOp {
                 cpu.flush_pipeline(mem, cpu.pc());
             }
 
-            if self.s && !(CpuMode::User == cpu.get_mode() && matches!(
-                self.opcode,
-                DataProcessingType::Teq | DataProcessingType::Tst
-                    | DataProcessingType::Cmp | DataProcessingType::Cmn
-            )) {
+            if self.s
+                && !(CpuMode::User == cpu.get_mode()
+                    && matches!(
+                        self.opcode,
+                        DataProcessingType::Teq
+                            | DataProcessingType::Tst
+                            | DataProcessingType::Cmp
+                            | DataProcessingType::Cmn
+                    ))
+            {
                 cpu.set_cpsr(cpu.get_psr());
             }
-        } 
+        }
 
         cpu.add_cycles(cycles);
     }
@@ -374,12 +392,8 @@ impl Operand {
             Self::Imm(x, _, _) => *x,
             Self::ShiftWithReg(x, _, _) => {
                 let res = cpu.get_register(*x);
-                if *x == PC {
-                    res + 4
-                } else {
-                    res
-                }
-            },
+                if *x == PC { res + 4 } else { res }
+            }
             Self::ShiftImm(x, _, _) => cpu.get_register(*x),
         }
     }
@@ -473,13 +487,16 @@ impl Operation for MultiplyOp {
 
         let (res, _) = multiplicand.carrying_mul_add(multiplier, 0, accumulate);
         let mut cycles = Self::count_cycles(accumulate);
-        let c = if cycles == 4 { 
+        let c = if cycles == 4 {
             multiplier >> 30 == 2
-        } else { 
+        } else {
             Self::booths_multiply(multiplier, multiplicand, accumulate)
         };
 
-        trace!("{:x} * {:x} + {:x} = lower({:x})", multiplicand, multiplier, accumulate, res);
+        trace!(
+            "{:x} * {:x} + {:x} = lower({:x})",
+            multiplicand, multiplier, accumulate, res
+        );
 
         let v = cpu.v_status();
 
@@ -532,7 +549,7 @@ impl MultiplyOp {
         // // Optimized first iter
         let mut booth: u32 = 0xffffffff;
         let mut carry: u32 = 0;
-        let mut sum: u32= 0;
+        let mut sum: u32 = 0;
 
         let mut shift: u32 = 31;
         loop {
@@ -546,7 +563,6 @@ impl MultiplyOp {
                 sum = sum.wrapping_add(append);
                 carry = sum.wrapping_sub(accumulate);
                 shift = shift.wrapping_sub(2);
-
             }
 
             if booth == multiplier || shift > 32 {
@@ -634,14 +650,20 @@ impl Operation for SingleDataSwapOp {
 
         trace!("Writing {:x} to address: {:x}", out_data, address);
         let (res, cycles) = if self.b {
-            (mem.write_byte(address, out_data), read_cycles_per_8_16(address))
+            (
+                mem.write_byte(address, out_data),
+                read_cycles_per_8_16(address),
+            )
         } else {
-            (mem.write_word(address, out_data), read_cycles_per_32(address))
+            (
+                mem.write_word(address, out_data),
+                read_cycles_per_32(address),
+            )
         };
 
         match res {
             Ok(_) => (),
-            Err(e) => warn!("{}", e)
+            Err(e) => warn!("{}", e),
         }
 
         // TODO: 1S + 2N + 1I
@@ -696,7 +718,10 @@ pub struct BranchOp {
 impl Operation for BranchOp {
     fn run(&self, cpu: &mut Cpu, mem: &mut impl Memory) {
         let addr = cpu.get_register(PC).wrapping_add(self.offset);
-        trace!("New calculated address: {:#010x} using offset: {:#010x}", addr, self.offset);
+        trace!(
+            "New calculated address: {:#010x} using offset: {:#010x}",
+            addr, self.offset
+        );
         if self.offset & 0x08000000 == 0x08000000 {
             trace!("Offset as i32: {}", self.offset as i32)
         }
@@ -708,8 +733,16 @@ impl Operation for BranchOp {
 
         cpu.flush_pipeline(mem, addr as usize);
 
-        trace!("decode addr: {:#010x}, decode: {:#010x}", cpu.get_register(PC) - 4, cpu.decode);
-        trace!("fetch addr: {:#010x}, fetch: {:#010x}", cpu.get_register(PC), cpu.fetch);
+        trace!(
+            "decode addr: {:#010x}, decode: {:#010x}",
+            cpu.get_register(PC) - 4,
+            cpu.decode
+        );
+        trace!(
+            "fetch addr: {:#010x}, fetch: {:#010x}",
+            cpu.get_register(PC),
+            cpu.fetch
+        );
 
         // Why am i doing this?
         // cpu.set_register(PC, addr + 4);
@@ -720,10 +753,14 @@ impl Operation for BranchOp {
 
 impl From<u32> for BranchOp {
     fn from(inst: u32) -> Self {
-        let extend = if inst & (1 << 23) == (1 << 23) {0xfc000000} else {0};
+        let extend = if inst & (1 << 23) == (1 << 23) {
+            0xfc000000
+        } else {
+            0
+        };
         Self {
             l: (inst >> 24 & 0x1) == 0x1,
-            offset: ((inst & 0xffffff) << 2) | extend
+            offset: ((inst & 0xffffff) << 2) | extend,
         }
     }
 }
@@ -848,7 +885,7 @@ pub struct SingleDataTfx {
 #[derive(PartialEq, Debug)]
 enum DataTfxOperand {
     Operand(Operand),
-    Imm(u32)
+    Imm(u32),
 }
 
 impl From<u32> for DataTfxOperand {
@@ -856,7 +893,7 @@ impl From<u32> for DataTfxOperand {
         if value.bit_is_high(25) {
             DataTfxOperand::Operand(
                 // Have to 0 out the immiedate bit so it works with Operand
-                Operand::from(value & !(1 << 25))
+                Operand::from(value & !(1 << 25)),
             )
         } else {
             DataTfxOperand::Imm(value & 0xfff)
@@ -866,9 +903,9 @@ impl From<u32> for DataTfxOperand {
 
 impl DataTfxOperand {
     fn apply(&self, cpu: &Cpu) -> (u32, bool) {
-        match self  {
+        match self {
             DataTfxOperand::Operand(x) => x.apply(cpu),
-            DataTfxOperand::Imm(x) => (*x, false)
+            DataTfxOperand::Imm(x) => (*x, false),
         }
     }
 }
@@ -910,7 +947,7 @@ impl Operation for SingleDataTfx {
                 }
             };
             cpu.set_register(self.rd, res);
-            if self.rd== PC {
+            if self.rd == PC {
                 // NOTE: 2S + 2N + 1I
                 cpu.add_cycles(cycles + 4);
             } else {
@@ -1007,10 +1044,16 @@ impl Operation for BlockDataTransfer {
                     }
                 };
                 if self.s && !self.registers.contains(&PC) {
-                    trace!("Loading data into User Regs: {:x} from addr: {:x}. Reg({:x})", res, address, register);
+                    trace!(
+                        "Loading data into User Regs: {:x} from addr: {:x}. Reg({:x})",
+                        res, address, register
+                    );
                     cpu.set_register_for_mode(*register, res, CpuMode::User);
                 } else {
-                    trace!("Loading data: {:x} from addr: {:x}. Reg({:x})", res, address, register);
+                    trace!(
+                        "Loading data: {:x} from addr: {:x}. Reg({:x})",
+                        res, address, register
+                    );
                     cpu.set_register(*register, res);
                 }
                 // cpu.set_register(*register, res);
@@ -1028,7 +1071,10 @@ impl Operation for BlockDataTransfer {
                 if *register == PC {
                     data = data.wrapping_add(4);
                 }
-                trace!("Storing to addr: {:x}, data: {:x} from Reg({:x})", address, data, register);
+                trace!(
+                    "Storing to addr: {:x}, data: {:x} from Reg({:x})",
+                    address, data, register
+                );
                 if let Err(e) = mem.write_word(address, data) {
                     warn!("{}", e);
                 };
@@ -1042,7 +1088,7 @@ impl Operation for BlockDataTransfer {
         // NOTE: This looks horrible!
         if self.w {
             if !self.registers.contains(&self.rn) {
-                if self.s && !self.l{
+                if self.s && !self.l {
                     cpu.set_register_for_mode(self.rn, address as u32, CpuMode::User);
                 } else {
                     cpu.set_register(self.rn, address as u32);
@@ -1346,7 +1392,7 @@ impl Operation for HalfwordDataOp {
             trace!("Read data: {:x} from address: {:x}", data, address);
 
             if self.s {
-                if self.h && (data & 0x8000 == 0x8000){
+                if self.h && (data & 0x8000 == 0x8000) {
                     data |= !HALFWORD
                 } else if (!self.h || !address.is_multiple_of(2)) && data & 0x80 == 0x80 {
                     data |= !BYTE
@@ -1543,7 +1589,7 @@ mod test {
             l: false,
             rn: 12,
             rd: 3,
-            operand: DataTfxOperand::Imm(769)
+            operand: DataTfxOperand::Imm(769),
         };
         assert_eq!(op, op2);
     }
@@ -1628,7 +1674,7 @@ mod test {
             h: false,
             rn: 0,
             rd: 0,
-            mode: AddressingMode3::Reg(0)
+            mode: AddressingMode3::Reg(0),
         };
         let op2 = Arm::HalfwordDataOp(op2);
         assert_eq!(op, Ok(op2));
@@ -1640,4 +1686,3 @@ mod test {
         assert!(carry)
     }
 }
-

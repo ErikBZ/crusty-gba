@@ -1,17 +1,20 @@
+mod cli;
 mod models;
 mod report;
-mod cli;
 
-use glob::glob;
+use crate::{
+    models::{Test, run_test},
+    report::SuiteReport,
+};
 use clap::Parser;
-use tracing::{info, error, warn, debug};
-use tracing_subscriber::filter::{Targets, LevelFilter};
-use tracing_subscriber::{fmt, prelude::*};
+use glob::glob;
 use std::fs::File;
 use std::io::prelude::Write;
 use std::process;
-use std::{io::Read, fs::OpenOptions};
-use crate::{models::{Test, run_test}, report::SuiteReport};
+use std::{fs::OpenOptions, io::Read};
+use tracing::{debug, error, info, warn};
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::{fmt, prelude::*};
 
 #[tokio::main]
 async fn main() {
@@ -20,10 +23,12 @@ async fn main() {
         panic!("Cannot pass --file and --path in the same command")
     }
 
-    let log_level: LevelFilter = args.log_level.map(|l| l.into()).unwrap_or(LevelFilter::INFO);
+    let log_level: LevelFilter = args
+        .log_level
+        .map(|l| l.into())
+        .unwrap_or(LevelFilter::INFO);
 
-    let filter = Targets::default()
-        .with_target("crusty_harness", log_level);
+    let filter = Targets::default().with_target("crusty_harness", log_level);
 
     let filter = if args.index.is_some() {
         filter.with_target("crusty", LevelFilter::TRACE)
@@ -66,7 +71,7 @@ async fn main() {
                 Ok(f) => f,
                 Err(e) => {
                     error!("{}", e);
-                    continue
+                    continue;
                 }
             };
 
@@ -74,7 +79,7 @@ async fn main() {
                 Some(f) => f,
                 None => {
                     error!("Cannot get string from {:?}", path);
-                    continue
+                    continue;
                 }
             };
 
@@ -83,12 +88,15 @@ async fn main() {
                 Ok(tests) => tests,
                 Err(e) => {
                     error!("Error for file: {}, {}", file, e);
-                    continue
+                    continue;
                 }
             };
             info!("Running test on path: {}", file);
             let res = run_tests(tests, args.number_of_threads, file.to_owned()).await;
-            info!("Test Results: Passed: {}, Failed: {}, Total: {}, Skipped: {}", res.passed, res.failed, res.total, res.skipped);
+            info!(
+                "Test Results: Passed: {}, Failed: {}, Total: {}, Skipped: {}",
+                res.passed, res.failed, res.total, res.skipped
+            );
             passed += res.passed;
             failed += res.failed;
             skipped += res.skipped;
@@ -97,9 +105,17 @@ async fn main() {
 
         print_reports(&results);
         let j = serde_json::to_string_pretty(&results).expect("Couldn't write output json");
-        output.write_all(j.as_bytes()).expect("Cannot write to file");
+        output
+            .write_all(j.as_bytes())
+            .expect("Cannot write to file");
 
-        info!("Total Tests Run {}: Passed: {}, Failed {} Skipped: {}", passed + failed, passed, failed, skipped);
+        info!(
+            "Total Tests Run {}: Passed: {}, Failed {} Skipped: {}",
+            passed + failed,
+            passed,
+            failed,
+            skipped
+        );
     } else if let Some(f) = args.file {
         info!("Grabbing test suite from tile: {}", f);
         let tests = match deserialize_test(&f) {
@@ -123,28 +139,41 @@ async fn main() {
             info!("Test Result: {:x?}", res);
 
             let j = serde_json::to_string_pretty(&res).expect("Couldn't write output json");
-            output.write_all(j.as_bytes()).expect("Cannot write to file");
+            output
+                .write_all(j.as_bytes())
+                .expect("Cannot write to file");
         } else {
             let res = run_tests(tests, args.number_of_threads, f).await;
-            info!("Test Results: Passed: {}, Failed: {}, Total: {} Skipped: {}", res.passed, res.failed, res.total, res.skipped);
+            info!(
+                "Test Results: Passed: {}, Failed: {}, Total: {} Skipped: {}",
+                res.passed, res.failed, res.total, res.skipped
+            );
 
             let j = serde_json::to_string_pretty(&res).expect("Couldn't write output json");
-            output.write_all(j.as_bytes()).expect("Cannot write to file");
+            output
+                .write_all(j.as_bytes())
+                .expect("Cannot write to file");
         }
     }
 }
 
 fn deserialize_test(path: &str) -> Result<Vec<Test>, serde_json::Error> {
-    let mut file = OpenOptions::new().read(true).open(path).expect("Could not read file");
+    let mut file = OpenOptions::new()
+        .read(true)
+        .open(path)
+        .expect("Could not read file");
     let mut contents = String::new();
-    file.read_to_string(&mut contents).unwrap(); 
+    file.read_to_string(&mut contents).unwrap();
     serde_json::from_str(&contents)
 }
 
 fn print_reports(reports: &[SuiteReport]) {
     println!("Path Failed Passed Total");
     for sr in reports {
-        println!("{} {:>5} {:>5} {:>5}", sr.path, sr.failed, sr.passed, sr.total);
+        println!(
+            "{} {:>5} {:>5} {:>5}",
+            sr.path, sr.failed, sr.passed, sr.total
+        );
     }
 }
 
@@ -154,11 +183,7 @@ async fn run_tests(tests: Vec<Test>, threads: usize, path: String) -> SuiteRepor
     let mut report = SuiteReport::new(path);
 
     for (i, t) in tests.into_iter().enumerate() {
-        curr_threds.push(
-            tokio::spawn(
-                run_test(t, i, is_thumb)
-            )
-        );
+        curr_threds.push(tokio::spawn(run_test(t, i, is_thumb)));
         if curr_threds.len() >= threads {
             for task in curr_threds {
                 let res = task.await;

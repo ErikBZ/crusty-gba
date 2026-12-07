@@ -43,38 +43,37 @@ pub enum MemoryBlock {
     Increase(usize),
     Decrease(usize),
     ToStart,
-    ToEnd
+    ToEnd,
 }
 
 impl TryFrom<&str> for MemoryBlock {
     type Error = CommandParseError;
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         if !value.starts_with("-") && !value.starts_with("+") {
-            return Err(
-                CommandParseError::CommandNotRecognized(
-                    "dump command argument string must include -/+ and an optional number".to_owned()
-                )
-            )
+            return Err(CommandParseError::CommandNotRecognized(
+                "dump command argument string must include -/+ and an optional number".to_owned(),
+            ));
         }
 
         if value.len() == 1 {
             if value.starts_with("-") {
-                return Ok(MemoryBlock::ToStart)
+                return Ok(MemoryBlock::ToStart);
             } else {
-                return Ok(MemoryBlock::ToEnd)
+                return Ok(MemoryBlock::ToEnd);
             }
         }
 
         let number = &value[1..];
         let number = match number.parse::<usize>() {
             Ok(n) => n,
-            Err(e) => return Err(CommandParseError::CommandNotRecognized(e.to_string()))
+            Err(e) => return Err(CommandParseError::CommandNotRecognized(e.to_string())),
         };
 
         if number % 4 != 0 {
-            return Err(CommandParseError::CommandNotRecognized(
-                format!("argument must be divisble by 4: {}", value),
-            ))
+            return Err(CommandParseError::CommandNotRecognized(format!(
+                "argument must be divisble by 4: {}",
+                value
+            )));
         }
 
         if value.starts_with("-") {
@@ -117,7 +116,7 @@ impl DebuggerCommand {
                 let lines = match lines {
                     Ok(n) => n,
                     Err(_) => {
-                        return Err(CommandParseError::CommandNotRecognized(command.to_string()))
+                        return Err(CommandParseError::CommandNotRecognized(command.to_string()));
                     }
                 };
 
@@ -135,7 +134,7 @@ impl DebuggerCommand {
                         _ => {
                             return Err(CommandParseError::CommandNotRecognized(
                                 command.to_string(),
-                            ))
+                            ));
                         }
                     }
                 } else {
@@ -151,11 +150,9 @@ impl DebuggerCommand {
                 let address = parse_number(&mut cmd_iter, command, 16)?;
                 if let Some(n) = cmd_iter.next() {
                     let mb = MemoryBlock::try_from(n)?;
-                    return Ok(DebuggerCommand::DumpMem(address as usize, mb))
+                    return Ok(DebuggerCommand::DumpMem(address as usize, mb));
                 } else {
-                    return Err(CommandParseError::CommandNotRecognized(
-                        command.to_string()
-                    ))
+                    return Err(CommandParseError::CommandNotRecognized(command.to_string()));
                 }
             }
             _ => return Err(CommandParseError::CommandNotRecognized(command.to_string())),
@@ -172,9 +169,7 @@ impl DebuggerCommand {
 }
 
 fn parse_number(
-    cmd_iter: &mut SplitWhitespace,
-    cmd: &str,
-    radix: u32,
+    cmd_iter: &mut SplitWhitespace, cmd: &str, radix: u32,
 ) -> Result<u32, CommandParseError> {
     let point: Result<u32, _> = match cmd_iter.next() {
         Some(s) => u32::from_str_radix(s, radix),
@@ -225,7 +220,8 @@ mod test {
         assert_eq!(
             cmd,
             Ok(DebuggerCommand::DumpMem(
-                0x3007fff, MemoryBlock::Decrease(32)
+                0x3007fff,
+                MemoryBlock::Decrease(32)
             ))
         );
     }
@@ -246,9 +242,7 @@ mod test {
         let cmd = DebuggerCommand::parse("dump 3000000 +");
         assert_eq!(
             cmd,
-            Ok(DebuggerCommand::DumpMem(
-                0x3000000, MemoryBlock::ToEnd
-            ))
+            Ok(DebuggerCommand::DumpMem(0x3000000, MemoryBlock::ToEnd))
         );
     }
 
@@ -257,9 +251,7 @@ mod test {
         let cmd = DebuggerCommand::parse("dump 3000000 -");
         assert_eq!(
             cmd,
-            Ok(DebuggerCommand::DumpMem(
-                0x3000000, MemoryBlock::ToStart
-            ))
+            Ok(DebuggerCommand::DumpMem(0x3000000, MemoryBlock::ToStart))
         );
     }
 }

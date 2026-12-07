@@ -6,30 +6,30 @@ use crate::memory::Memory;
 
 use super::arm::Arm;
 use super::system::SystemMemory;
-use super::{is_signed, Conditional, CPSR_C, CPSR_N, CPSR_T, CPSR_V, CPSR_Z};
+use super::{CPSR_C, CPSR_N, CPSR_T, CPSR_V, CPSR_Z, Conditional, is_signed};
 use core::fmt;
 use std::collections::HashMap;
-use tracing::{debug, error, trace, info};
+use tracing::{debug, error, info, trace};
 
 pub const PC: usize = 15;
 pub const LR: usize = 14;
 pub const SP: usize = 13;
 
 // NOTE: To be used when we reset the game+bios
-const BIOS_INITIAL_STACK_POINTER: u32 = 0x3007F00;
+const BIOS_INITIAL_STACK_POINTER: u32 = 0x3007f00;
 const BIOS_INITIAL_PROGRAM_COUNTER: u32 = 0x68;
 const BIOS_INITIAL_CYCLES: u32 = 2;
 // NOTE: To be used when we reset the game
-const GBA_INITIAL_STACK_POINTER: u32 = 0x3007F00;
+const GBA_INITIAL_STACK_POINTER: u32 = 0x3007f00;
 const GBA_INITIAL_PROGRAM_COUNTER: u32 = 0x8000000;
-const GBA_SVC_STACK_POINTER: u32 = 0x3007FE0;
-const GBA_IRQ_STACK_POINTER: u32 = 0x3007FA0;
+const GBA_SVC_STACK_POINTER: u32 = 0x3007fe0;
+const GBA_IRQ_STACK_POINTER: u32 = 0x3007fa0;
 
 // TODO: Move all this stuff over to a cpu-core module
 #[derive(Debug, PartialEq)]
 pub enum Opcode {
     Arm(Arm),
-    Thumb(Thumb)
+    Thumb(Thumb),
 }
 
 impl Opcode {
@@ -102,7 +102,7 @@ pub struct Cpu {
     pub active_dma_tfx: Option<DmaTransfer>,
     /// The key is the instruction, and the value is the saved cpsr
     #[deprecated]
-    pub interrupt_entries: HashMap<usize, CpuMode>
+    pub interrupt_entries: HashMap<usize, CpuMode>,
 }
 
 impl Default for Cpu {
@@ -144,10 +144,18 @@ impl fmt::Display for Cpu {
         let cond = Conditional::from(self.decode);
         if self.is_thumb_mode() {
             let op = Thumb::try_from(self.decode);
-            writeln!(f, "{:#06x} {:?} {:?}, fetch: {:#06x}", self.decode, cond, op, self.fetch)
+            writeln!(
+                f,
+                "{:#06x} {:?} {:?}, fetch: {:#06x}",
+                self.decode, cond, op, self.fetch
+            )
         } else {
             let op = Arm::try_from(self.decode);
-            writeln!(f, "{:#010x} {:?} {:?}, fetch: {:#10x}", self.decode, cond, op, self.fetch)
+            writeln!(
+                f,
+                "{:#010x} {:?} {:?}, fetch: {:#10x}",
+                self.decode, cond, op, self.fetch
+            )
         }
     }
 }
@@ -245,8 +253,7 @@ impl Cpu {
     pub fn add_cycles(&mut self, cycles: u32) {
         trace!(
             "Current cycle count {}. Adding {} to cycle count",
-            self.cycles,
-            cycles
+            self.cycles, cycles
         );
         self.cycles = self.cycles.wrapping_add(cycles);
     }
@@ -278,7 +285,10 @@ impl Cpu {
 
     pub fn set_register(&mut self, rn: usize, value: u32) {
         let mode = CpuMode::from(self.cpsr);
-        trace!("Writing {:x} to register {:x}. In mode {:?}", value, rn, mode);
+        trace!(
+            "Writing {:x} to register {:x}. In mode {:?}",
+            value, rn, mode
+        );
         if rn == 15 || (rn < 13 && !((mode == CpuMode::Fiq) && rn > 7)) {
             return self.registers[rn] = value;
         }
@@ -422,13 +432,17 @@ impl Cpu {
             fetch_inst_addr + 4
         };
 
-        trace!("Reading decode and fetch from: ({:x}, {:x})", fetch_inst_addr, next_pc);
+        trace!(
+            "Reading decode and fetch from: ({:x}, {:x})",
+            fetch_inst_addr, next_pc
+        );
         let (decode, fetch) = if self.is_thumb_mode() {
-            (mem.read_halfword(fetch_inst_addr),
-            mem.read_halfword(next_pc))
+            (
+                mem.read_halfword(fetch_inst_addr),
+                mem.read_halfword(next_pc),
+            )
         } else {
-            (mem.read_word(fetch_inst_addr),
-            mem.read_word(next_pc))
+            (mem.read_word(fetch_inst_addr), mem.read_word(next_pc))
         };
 
         let (decode, fetch) = match (decode, fetch) {
@@ -502,7 +516,7 @@ impl Cpu {
         // TODO: Move this out of cpu. Cpu should only run instructions
         if let Some(ref mut t) = self.active_dma_tfx {
             if let Some((src, dst)) = t.next() {
-                if t.cnt.dma_tfx_type.size() ==  2 {
+                if t.cnt.dma_tfx_type.size() == 2 {
                     ram.copy_halfword(src, dst);
                 } else {
                     ram.copy_word(src, dst);
@@ -549,8 +563,14 @@ impl Cpu {
         self.run_instruction(ram, inst, self.instruction_address());
 
         // NOTE: Don't need this now that I restore the PSR in data op
-        if self.interrupt_entries.contains_key(&self.instruction_address()) {
-            let mode = self.interrupt_entries.remove(&self.instruction_address()).unwrap();
+        if self
+            .interrupt_entries
+            .contains_key(&self.instruction_address())
+        {
+            let mode = self
+                .interrupt_entries
+                .remove(&self.instruction_address())
+                .unwrap();
             self.cpsr = self.get_psr_for_mode(mode);
             // NOTE: Do I need to do this if cpsr is recovered?
             // self.enable_irq();
@@ -558,9 +578,8 @@ impl Cpu {
 
         // NOTE: I think this has to happen after run
         // that's why the reg is always 8 ahead, and not just 4 ahead
-        self.registers[PC] = self.registers[PC].wrapping_add(
-            if !self.is_thumb_mode() { 4 } else { 2 }
-        );
+        self.registers[PC] =
+            self.registers[PC].wrapping_add(if !self.is_thumb_mode() { 4 } else { 2 });
     }
 
     fn run_instruction(&mut self, ram: &mut impl Memory, inst: u32, i_addr: usize) {
@@ -1400,14 +1419,18 @@ mod test {
     fn run_adc_ror_r2_r5() {
         let mut ram = SystemMemory::test();
         let mut cpu = Cpu {
-            registers: [0, 0, 0x71f81fca, 0, 0, 0x6ca1febb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            registers: [
+                0, 0, 0x71f81fca, 0, 0, 0x6ca1febb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
             cpsr: 0x900000d1,
             ..Cpu::default()
         };
 
         cpu.run_instruction(&mut ram, 11688552, 0x0);
 
-        let registers = [0, 0, 0x71f81fca, 0, 0, 0xc2e550e9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let registers = [
+            0, 0, 0x71f81fca, 0, 0, 0xc2e550e9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
 
         assert_eq!(cpu.registers, registers);
         assert_eq!(cpu.cpsr, 0x200000d1);

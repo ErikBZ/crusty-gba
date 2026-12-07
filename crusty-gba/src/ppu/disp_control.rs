@@ -1,7 +1,7 @@
 use crate::utils::io_registers::{DISP_CONTROL, DISP_STAT};
 use crate::{
     gba::system::SystemMemory,
-    memory::{MemoryError, Memory},
+    memory::{Memory, MemoryError},
     utils::Bitable,
 };
 

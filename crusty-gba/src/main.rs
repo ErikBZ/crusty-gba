@@ -1,9 +1,9 @@
 mod cli;
 mod gba;
+mod memory;
 mod ppu;
 mod renderer;
 mod utils;
-mod memory;
 
 use crate::ppu::Ppu;
 use crate::renderer::{run_debug, run_gui, run_ratatui};
@@ -13,7 +13,7 @@ use gba::cpu::Cpu;
 use gba::system::SystemMemory;
 use std::fs::File;
 use std::io::prelude::*;
-use tracing::{event, Level};
+use tracing::{Level, event};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::{fmt, prelude::*, reload};
 
@@ -26,8 +26,7 @@ fn main() -> Result<(), Error> {
         None => LevelFilter::OFF,
     };
 
-    let inner = Targets::default()
-        .with_target("crusty_gba", filter);
+    let inner = Targets::default().with_target("crusty_gba", filter);
 
     let (filter, reload_handle) = reload::Layer::new(inner);
     tracing_subscriber::registry()

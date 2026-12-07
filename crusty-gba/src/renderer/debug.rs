@@ -1,19 +1,16 @@
 use crate::gba::cpu::Cpu;
 use crate::gba::debugger::{ContinueSubcommand, DebuggerCommand, MemoryBlock};
 use crate::gba::system::SystemMemory;
-use crate::ppu::Ppu;
 use crate::memory::Memory;
+use crate::ppu::Ppu;
 
-use std::collections::HashSet;
 use std::cmp::min;
-use tracing::{event, Level};
-use tracing_subscriber::{reload::Handle, Registry, filter::Targets};
+use std::collections::HashSet;
+use tracing::{Level, event};
+use tracing_subscriber::{Registry, filter::Targets, reload::Handle};
 
 pub fn run_debug(
-    mut cpu: Cpu,
-    mut memory: SystemMemory,
-    mut ppu: Ppu,
-    reload_handle: Handle<Targets, Registry>,
+    mut cpu: Cpu, mut memory: SystemMemory, mut ppu: Ppu, reload_handle: Handle<Targets, Registry>,
 ) {
     event!(Level::INFO, "Running Debug session");
     use std::io;
@@ -84,9 +81,8 @@ pub fn run_debug(
             }
             DebuggerCommand::Quit => break,
             DebuggerCommand::LogLevel(lf) => {
-                let _ = reload_handle.modify(|filter| {
-                    *filter = Targets::default().with_target("crusty_gba", lf)
-                });
+                let _ = reload_handle
+                    .modify(|filter| *filter = Targets::default().with_target("crusty_gba", lf));
             }
             DebuggerCommand::ReadMem(address) => match memory.read_word(address) {
                 Ok(d) => println!("{:x}: {:x}", address, d),
@@ -97,7 +93,7 @@ pub fn run_debug(
                     Ok(m) => m,
                     Err(e) => {
                         println!("{}", e);
-                        continue
+                        continue;
                     }
                 };
 
@@ -111,13 +107,13 @@ pub fn run_debug(
                     MemoryBlock::Increase(b) => {
                         let end = min(start_idx + b / 4, mem_slice.len());
                         (start_idx..end).step_by(4)
-                    },
+                    }
                     MemoryBlock::Decrease(b) => {
                         let end = start_idx.saturating_sub(b / 4);
                         (start_idx..end).step_by(4)
-                    },
+                    }
                     MemoryBlock::ToEnd => (start_idx..mem_slice.len()).step_by(4),
-                    MemoryBlock::ToStart => (0..start_idx).step_by(4)
+                    MemoryBlock::ToStart => (0..start_idx).step_by(4),
                 };
 
                 for i in range {
@@ -125,9 +121,9 @@ pub fn run_debug(
                         "{:#010x}: {:#010x} {:#010x} {:#010x} {:#010x}",
                         i << 2,
                         mem_slice[i],
-                        mem_slice[i+1],
-                        mem_slice[i+2],
-                        mem_slice[i+3],
+                        mem_slice[i + 1],
+                        mem_slice[i + 2],
+                        mem_slice[i + 3],
                     );
                 }
             }

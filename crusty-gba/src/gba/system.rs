@@ -1,10 +1,13 @@
-use std::collections::VecDeque;
 use core::fmt;
+use std::collections::VecDeque;
 use tracing::{info, trace};
 
-use crate::{memory::{Memory, MemoryError}, utils::{Bitable, bit_is_one_at}};
 use super::dma::DmaTransfer;
-use crate::utils::{WORD, HALFWORD, BYTE, KILOBYTE};
+use crate::utils::{BYTE, HALFWORD, KILOBYTE, WORD};
+use crate::{
+    memory::{Memory, MemoryError},
+    utils::{Bitable, bit_is_one_at},
+};
 
 const INTERNAL_DMA_CONTROL_0: usize = 0x0000ba;
 const INTERNAL_DMA_CONTROL_1: usize = 0x0000c6;
@@ -36,7 +39,6 @@ pub fn read_cycles_per_32(address: usize) -> u32 {
     }
 }
 
-
 // NOTE: Don't like that I'm adding the DMA stuff here, since this is just RAM stuff
 pub struct SystemMemory {
     system_rom: Vec<u32>,
@@ -51,7 +53,7 @@ pub struct SystemMemory {
     cart_ram: Vec<u32>,
 
     //NOTE: Shouldn't be open yet
-    dma_transfers: VecDeque<DmaTransfer>
+    dma_transfers: VecDeque<DmaTransfer>,
 }
 
 impl fmt::Debug for SystemMemory {
@@ -125,11 +127,15 @@ impl Memory for SystemMemory {
 
     fn copy_word(&mut self, source: usize, dest: usize) -> Result<(), MemoryError> {
         let source_mem = self.memory_map(source)?;
-        if source_mem.len() < source { return Err(MemoryError::OutOfBounds(source, source_mem.len())) }
+        if source_mem.len() < source {
+            return Err(MemoryError::OutOfBounds(source, source_mem.len()));
+        }
 
         let data = source_mem[source >> 2];
         let dest_mem = self.memory_map_mut(dest)?;
-        if dest_mem.len() < dest { return Err(MemoryError::OutOfBounds(dest, dest_mem.len())) }
+        if dest_mem.len() < dest {
+            return Err(MemoryError::OutOfBounds(dest, dest_mem.len()));
+        }
 
         trace!("Copying data: {:x} from {:x} to {:x}", data, source, dest);
         dest_mem[dest >> 2] = data;
@@ -138,13 +144,17 @@ impl Memory for SystemMemory {
 
     fn copy_halfword(&mut self, source: usize, dest: usize) -> Result<(), MemoryError> {
         let source_mem = self.memory_map(source)?;
-        if source_mem.len() < source { return Err(MemoryError::OutOfBounds(source, source_mem.len())) }
+        if source_mem.len() < source {
+            return Err(MemoryError::OutOfBounds(source, source_mem.len()));
+        }
 
         let data = source_mem[source >> 2];
         let data = if source & 2 == 2 { data >> 16 } else { data } & 0xffff;
 
         let dest_mem = self.memory_map_mut(dest)?;
-        if dest_mem.len() < dest { return Err(MemoryError::OutOfBounds(dest, dest_mem.len())) }
+        if dest_mem.len() < dest {
+            return Err(MemoryError::OutOfBounds(dest, dest_mem.len()));
+        }
 
         let old_data = dest_mem[dest >> 2];
         let data = if dest & 2 == 2 {
@@ -227,10 +237,7 @@ impl SystemMemory {
     }
 
     fn write_with_mask(
-        &mut self,
-        address: usize,
-        block: u32,
-        mask: u32,
+        &mut self, address: usize, block: u32, mask: u32,
     ) -> Result<(), MemoryError> {
         // NOTE: the first byte is lopped off because of the memory mapping
         let i = (address & 0xffffff) >> 2;
@@ -247,9 +254,7 @@ impl SystemMemory {
         let new_data = (old_data & !(mask << shift)) | ((write_only_block & mask) << shift);
         trace!(
             "addr: {:x}, old value: {:x}, new_value: {:x}",
-            address,
-            old_data,
-            new_data
+            address, old_data, new_data
         );
 
         let ram: &mut Vec<u32> = self.memory_map_mut(address)?;
@@ -273,8 +278,6 @@ impl SystemMemory {
             Ok(data)
         }
     }
-
-
 
     //TODO: Make another that isn't mut?
     // deal with lifetimes later

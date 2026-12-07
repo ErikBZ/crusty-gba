@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use ratatui::{
+    DefaultTerminal, Frame,
     buffer::{Buffer, Cell},
     crossterm::{
         event::{self, Event, KeyCode, KeyEventKind},
         terminal,
     },
     style::Color,
-    DefaultTerminal, Frame,
 };
 
 // TODO: for the ratatui renderer
