@@ -1,18 +1,18 @@
 use super::cpu::{LR, PC, SP};
 use super::error::InstructionDecodeError;
-use super::system::{read_cycles_per_32, read_cycles_per_8_16};
+use super::system::{read_cycles_per_8_16, read_cycles_per_32};
 use super::utils::calc_cycles_for_stm_ldm;
 use super::{
-    add_nums, bit_map_to_array, count_cycles, get_abs_int_value, get_v_from_add, get_v_from_sub,
-    is_signed, subtract_nums, Conditional, Operation, CPSR_C, CPSR_T,
+    CPSR_C, CPSR_T, Conditional, Operation, add_nums, bit_map_to_array, count_cycles,
+    get_abs_int_value, get_v_from_add, get_v_from_sub, is_signed, subtract_nums,
 };
 use crate::gba::EXCEPTION_VECTOR_SWI;
 use crate::gba::cpu::CpuMode;
-use crate::utils::shifter::CpuShifter;
-use crate::utils::ArmCalculations;
-use crate::{Cpu, SystemMemory};
 use crate::memory::Memory;
-use tracing::{warn, trace, error};
+use crate::utils::ArmCalculations;
+use crate::utils::shifter::CpuShifter;
+use crate::{Cpu, SystemMemory};
+use tracing::{error, trace, warn};
 
 #[derive(Debug, PartialEq)]
 pub enum Thumb {
@@ -69,12 +69,14 @@ impl TryFrom<u32> for Thumb {
     type Error = InstructionDecodeError;
 
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-         if value & 0xf800 == 0x1800 {
+        if value & 0xf800 == 0x1800 {
             // AddSubtractOp
             Ok(Self::AddSubtractOp(AddSubtractOp::from(value)))
         } else if value & 0xe000 == 0x0 {
             // MoveShiftedRegisterOp
-            Ok(Self::MoveShiftedRegisterOp(MoveShiftedRegisterOp::from(value)))
+            Ok(Self::MoveShiftedRegisterOp(MoveShiftedRegisterOp::from(
+                value,
+            )))
         } else if value & 0xe000 == 0x2000 {
             // MathImmOp
             Ok(Self::MathImmOp(MathImmOp::from(value)))
@@ -89,13 +91,17 @@ impl TryFrom<u32> for Thumb {
             Ok(Self::PcRelativeLoadOp(PcRelativeLoadOp::from(value)))
         } else if value & 0xf200 == 0x5000 {
             // LoadStoreRegOffsetOp
-            Ok(Self::LoadStoreRegOffsetOp(LoadStoreRegOffsetOp::from(value)))
+            Ok(Self::LoadStoreRegOffsetOp(LoadStoreRegOffsetOp::from(
+                value,
+            )))
         } else if value & 0xf200 == 0x5200 {
             // LoadStoreSignExOp
             Ok(Self::LoadStoreSignExOp(LoadStoreSignExOp::from(value)))
         } else if value & 0xe000 == 0x6000 {
             // LoadStoreImmOffsetOp
-            Ok(Self::LoadStoreImmOffsetOp(LoadStoreImmOffsetOp::from(value)))
+            Ok(Self::LoadStoreImmOffsetOp(LoadStoreImmOffsetOp::from(
+                value,
+            )))
         } else if value & 0xf000 == 0x8000 {
             // LoadStoreHalfWordOp
             Ok(Self::LoadStoreHalfWordOp(LoadStoreHalfWordOp::from(value)))
@@ -122,10 +128,14 @@ impl TryFrom<u32> for Thumb {
             ConditionalBranchOp::try_from(value).map(|v| Self::ConditionalBranchOp(v))
         } else if value & 0xf800 == 0xe000 {
             // UnconditionalBranchOp
-            Ok(Self::UnconditionalBranchOp(UnconditionalBranchOp::from(value)))
+            Ok(Self::UnconditionalBranchOp(UnconditionalBranchOp::from(
+                value,
+            )))
         } else if value & 0xf000 == 0xf000 {
             // LongBranchWithLinkOp
-            Ok(Self::LongBranchWithLinkOp(LongBranchWithLinkOp::from(value)))
+            Ok(Self::LongBranchWithLinkOp(LongBranchWithLinkOp::from(
+                value,
+            )))
         } else {
             Err(InstructionDecodeError::NoMatchingOperation(value))
         }
@@ -213,7 +223,8 @@ impl Operation for AddSubtractOp {
         };
 
         let lhs = cpu.get_register(self.rs);
-        let (res, c_status, v_status) = if self.op {            lhs.arm_sub(offset)
+        let (res, c_status, v_status) = if self.op {
+            lhs.arm_sub(offset)
         } else {
             lhs.arm_add(offset)
         };
@@ -428,11 +439,7 @@ impl Operation for ALUOp {
                 let rhs = cpu.get_register(self.rs);
                 let (val, is_carry) = cpu.ror_with_carry(lhs, rhs);
                 let res = val as u64;
-                if is_carry {
-                    res | 1 << 32
-                } else {
-                    res
-                }
+                if is_carry { res | 1 << 32 } else { res }
             }
             AluOpCode::Tst => rd_value & rs_value | (carry << 32),
             AluOpCode::Neg => {
@@ -525,7 +532,7 @@ impl Operation for HiRegOp {
                 } else {
                     cpu.set_register(self.rd, res)
                 }
-            },
+            }
             0b01 => {
                 let (res, carry, overflow) = rd.arm_sub(rs);
                 cpu.update_cpsr(res, overflow, carry);
@@ -536,7 +543,7 @@ impl Operation for HiRegOp {
                 } else {
                     cpu.set_register(self.rd, rs)
                 }
-            },
+            }
             0b11 => {
                 cpu.update_thumb(rs & 1 == 1);
                 cpu.flush_pipeline(mem, (rs & !1) as usize);
@@ -660,7 +667,7 @@ impl Operation for LoadStoreRegOffsetOp {
 
             match res {
                 Ok(_) => (),
-                Err(e) => warn!("{}", e)
+                Err(e) => warn!("{}", e),
             }
         }
 
@@ -758,13 +765,12 @@ impl From<u32> for LoadStoreImmOffsetOp {
 
 impl Operation for LoadStoreImmOffsetOp {
     fn run(&self, cpu: &mut Cpu, mem: &mut impl Memory) {
-        let addr = (cpu.get_register(self.rb) +
-            if self.b {
+        let addr = (cpu.get_register(self.rb)
+            + if self.b {
                 self.offset
             } else {
                 self.offset << 2
-            }
-        ) as usize;
+            }) as usize;
 
         if self.l {
             let val = if self.b {
@@ -1006,16 +1012,27 @@ impl Operation for PushPopRegOp {
             for reg in registers.iter() {
                 let value = match mem.read_word(address) {
                     Ok(d) => d,
-                    Err(e) => { warn!("{}", e); 0 }
+                    Err(e) => {
+                        warn!("{}", e);
+                        0
+                    }
                 };
-                trace!("Loading Data({:x}) from Addr({:x}) to Reg({:x})", value, address, *reg);
+                trace!(
+                    "Loading Data({:x}) from Addr({:x}) to Reg({:x})",
+                    value, address, *reg
+                );
                 cpu.set_register(*reg, value);
                 address = address.wrapping_add(4);
             }
         } else {
             for reg in registers.iter().rev() {
                 address = address.wrapping_sub(4);
-                trace!("Storing Data({:x}) to Addr({:x}) from Reg({:x})", cpu.get_register(*reg), address, *reg);
+                trace!(
+                    "Storing Data({:x}) to Addr({:x}) from Reg({:x})",
+                    cpu.get_register(*reg),
+                    address,
+                    *reg
+                );
                 match mem.write_word(address, cpu.get_register(*reg)) {
                     Ok(_) => (),
                     Err(e) => warn!("{}", e),
@@ -1032,12 +1049,8 @@ impl Operation for PushPopRegOp {
         // NOTE: This only read from the SP so it's always a cycle per entry of 1
         let n = registers.len() as u32;
         let cycles_per_entires = read_cycles_per_32(cpu.get_register(SP) as usize);
-        let cycles = calc_cycles_for_stm_ldm(
-            cycles_per_entires,
-            n,
-            self.l,
-            registers.contains(&PC),
-        );
+        let cycles =
+            calc_cycles_for_stm_ldm(cycles_per_entires, n, self.l, registers.contains(&PC));
         cpu.add_cycles(cycles);
     }
 }
@@ -1069,7 +1082,10 @@ impl Operation for MultipleLoadStoreOp {
             for reg in self.registers.iter() {
                 let value = match mem.read_word(address) {
                     Ok(d) => d,
-                    Err(e) => { warn!("{}", e); 0 }
+                    Err(e) => {
+                        warn!("{}", e);
+                        0
+                    }
                 };
                 cpu.set_register(*reg, value);
                 address = address.wrapping_add(4);
@@ -1103,12 +1119,8 @@ impl Operation for MultipleLoadStoreOp {
 
         let n = self.registers.len() as u32;
         let cycles_per_entires = read_cycles_per_32(address);
-        let cycles = calc_cycles_for_stm_ldm(
-            cycles_per_entires,
-            n,
-            self.l,
-            self.registers.contains(&PC),
-        );
+        let cycles =
+            calc_cycles_for_stm_ldm(cycles_per_entires, n, self.l, self.registers.contains(&PC));
         cpu.add_cycles(cycles);
     }
 }
@@ -1143,7 +1155,7 @@ impl TryFrom<u32> for ConditionalBranchOp {
                     return Err(InstructionDecodeError::ConditionalNotValid {
                         cond: value >> 8 & 0xf,
                         value,
-                    })
+                    });
                 }
             },
         })

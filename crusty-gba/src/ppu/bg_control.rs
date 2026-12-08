@@ -1,7 +1,7 @@
 use crate::utils::io_registers::{BG_CONTROL0, BG_CONTROL1, BG_CONTROL2, BG_CONTROL3};
 use crate::{
     gba::system::SystemMemory,
-    memory::{MemoryError, Memory},
+    memory::{Memory, MemoryError},
     utils::Bitable,
 };
 

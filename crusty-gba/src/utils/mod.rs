@@ -1,6 +1,6 @@
 pub mod io_registers;
-pub mod shifter;
 mod math;
+pub mod shifter;
 
 pub use math::ArmCalculations;
 
@@ -13,7 +13,7 @@ pub const BYTE: u32 = 0xff;
 pub enum DataSize {
     Word,
     Halfword,
-    Byte
+    Byte,
 }
 
 impl DataSize {

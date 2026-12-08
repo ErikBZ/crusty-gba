@@ -1,6 +1,6 @@
 use clap::Parser;
-use tracing::Level;
 use crusty::cli::LogLevel;
+use tracing::Level;
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]

@@ -1,0 +1,13 @@
+fn_params_layout = "Compressed"
+hex_literal_case = "Lower"
+reorder_imports = true
+reorder_modules = true
+
+# Only avaailable in nightly toolchain
+#fn_single_line = true
+#format_strings = true
+#match_block_trailing_comma = true
+#imports_granularity = "Module"
+#group_imports = "StdExternalCrate"
+#wrap_comments = true
+#imports_layout = "Vertical"

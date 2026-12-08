@@ -1,13 +1,6 @@
+use crate::utils::{DataSize, io_registers::dma};
 use crate::{memory::Memory, utils::Bitable};
-use crate::utils::{
-    DataSize,
-    io_registers::dma
-};
-use tracing::{
-    error,
-    warn,
-    debug
-};
+use tracing::{debug, error, warn};
 
 const MAX_DMA_3_WORD_COUNT: u32 = 0x10000;
 const MAX_DMA_WORD_COUNT: u32 = 0x4000;
@@ -44,7 +37,7 @@ enum AddrControl {
     Inc,
     Dec,
     Fixed,
-    IncRepeat
+    IncRepeat,
 }
 
 impl From<u32> for AddrControl {
@@ -56,7 +49,7 @@ impl From<u32> for AddrControl {
             0b10 => Self::Fixed,
             // This is prohibited in Source Addr
             0b11 => Self::IncRepeat,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 }
@@ -70,17 +63,16 @@ enum DmaTiming {
 }
 
 impl From<u32> for DmaTiming {
-     fn from(value: u32) -> Self {
+    fn from(value: u32) -> Self {
         match value & 0b11 {
             0b00 => Self::Immediately,
             0b01 => Self::Vblank,
             0b10 => Self::Hblank,
             0b11 => Self::Special,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 }
-
 
 #[derive(Debug, PartialEq)]
 pub(super) struct DmaControl {
@@ -102,12 +94,11 @@ impl From<u32> for DmaControl {
             error!("Dma Control's source_control field cannot be set to IncRepeat")
         }
         let dma_tfx_type = if value.bit_is_high(10) {
-            DataSize::Word 
+            DataSize::Word
         } else {
             DataSize::Halfword
         };
         let dma_start_timing = DmaTiming::from(value >> 12);
-
 
         DmaControl {
             source_control,
@@ -130,14 +121,13 @@ pub struct DmaTransfer {
     dst: u32,
 }
 
-
 impl Iterator for DmaTransfer {
     type Item = (usize, usize);
 
     /// ().0 is the source address, and ().1 is the destination address
     fn next(&mut self) -> Option<Self::Item> {
         if self.count == 0 {
-            return None
+            return None;
         }
         // to be returned
         let src = self.src;
@@ -149,7 +139,7 @@ impl Iterator for DmaTransfer {
             AddrControl::Inc => self.src = self.src.saturating_add(size),
             AddrControl::Dec => self.src = self.src.saturating_sub(size),
             AddrControl::Fixed => (),
-            AddrControl::IncRepeat => unreachable!()
+            AddrControl::IncRepeat => unreachable!(),
         };
         match self.cnt.destination_control {
             AddrControl::Inc => self.dst = self.dst.saturating_add(size),
@@ -166,19 +156,24 @@ impl Iterator for DmaTransfer {
 impl DmaTransfer {
     // NOTE: This create will front load the checks instead of returning a result with the matching
     // error
-    fn create_dma_transfer(src: u32, dst: u32, word: u32, cnt: DmaControl, dma_priority: u32) -> Option<Self> {
+    fn create_dma_transfer(
+        src: u32, dst: u32, word: u32, cnt: DmaControl, dma_priority: u32,
+    ) -> Option<Self> {
         // need to check dma_priority
         // 0 = internal -> internal
         // 1 = internal -> any
         // 2 = internal -> any
         // 3 = any -> any
         if dma_priority < 3 && word > MAX_DMA_WORD_COUNT {
-            error!("Dma Priority cannot be: {} and have word count higher than 0x4000", dma_priority);
-            return None
+            error!(
+                "Dma Priority cannot be: {} and have word count higher than 0x4000",
+                dma_priority
+            );
+            return None;
         }
         if dma_priority >= 3 && word > MAX_DMA_3_WORD_COUNT {
             error!("Dma Priority cannot be: 3 and have word count higher than 0x10000");
-            return None
+            return None;
         }
 
         let count = if word == 0 && dma_priority < 3 {
@@ -190,7 +185,12 @@ impl DmaTransfer {
         };
 
         debug!("Created tfx with control: {}", dma_priority);
-        Some(DmaTransfer {cnt, count, src, dst})
+        Some(DmaTransfer {
+            cnt,
+            count,
+            src,
+            dst,
+        })
     }
 
     pub fn get_first_enabled_transfer(ram: &impl Memory) -> Option<DmaTransfer> {
@@ -200,10 +200,11 @@ impl DmaTransfer {
             let cnt_hi = ram.read_halfword(DMA_CNT_REGISTERS_H[i]);
             let dma_src = ram.read_word(DMA_SOURCE_REGISTERS[i]);
             let dma_dest = ram.read_word(DMA_DEST_REGISTERS[i]);
-            if let Ok(cnt_low) = cnt_low &&
-                let Ok(cnt_hi) = cnt_hi &&
-                let Ok(dma_src) = dma_src && 
-                let Ok(dma_dest) = dma_dest {
+            if let Ok(cnt_low) = cnt_low
+                && let Ok(cnt_hi) = cnt_hi
+                && let Ok(dma_src) = dma_src
+                && let Ok(dma_dest) = dma_dest
+            {
                 let dma_cnt = DmaControl::from(cnt_hi);
 
                 if !dma_cnt.dma_enabled {
@@ -220,7 +221,7 @@ impl DmaTransfer {
 
 mod test {
     #![allow(unused)]
-    use crate::gba::dma::{DmaControl, DmaTransfer, AddrControl, DmaTiming};
+    use crate::gba::dma::{AddrControl, DmaControl, DmaTiming, DmaTransfer};
     use crate::utils::DataSize;
 
     #[test]
@@ -295,17 +296,10 @@ mod test {
         )
     }
 
-
     #[test]
     fn test_create_dma_transfer_good_0() {
         let cnt = DmaControl::from(0x8600);
-        let tfx = DmaTransfer::create_dma_transfer(
-            0x4000000,
-            0x8000000,
-            0x1000,
-            cnt,
-            0
-        );
+        let tfx = DmaTransfer::create_dma_transfer(0x4000000, 0x8000000, 0x1000, cnt, 0);
         assert_eq!(
             tfx,
             Some(DmaTransfer {
@@ -332,13 +326,7 @@ mod test {
     fn test_dma_transfer_iterate_inc_inc() {
         let cnt = DmaControl::from(0x8600);
         println!("{:?}", cnt);
-        let tfx = DmaTransfer::create_dma_transfer(
-            0x4000000,
-            0x8000000,
-            0x2,
-            cnt,
-            0
-        );
+        let tfx = DmaTransfer::create_dma_transfer(0x4000000, 0x8000000, 0x2, cnt, 0);
         assert!(tfx.is_some());
         let mut tfx = tfx.unwrap();
 
@@ -353,13 +341,7 @@ mod test {
     fn test_dma_transfer_iterate_dec_dec() {
         let cnt = DmaControl::from(0x86a0);
         println!("{:?}", cnt);
-        let tfx = DmaTransfer::create_dma_transfer(
-            0x4000008,
-            0x8000008,
-            0x3,
-            cnt,
-            0
-        );
+        let tfx = DmaTransfer::create_dma_transfer(0x4000008, 0x8000008, 0x3, cnt, 0);
         assert!(tfx.is_some());
         let mut tfx = tfx.unwrap();
 
@@ -375,13 +357,7 @@ mod test {
     fn test_dma_transfer_iterate_fixed_fixed() {
         let cnt = DmaControl::from(0x8740);
         println!("{:?}", cnt);
-        let tfx = DmaTransfer::create_dma_transfer(
-            0x4000000,
-            0x8000008,
-            0x3,
-            cnt,
-            0
-        );
+        let tfx = DmaTransfer::create_dma_transfer(0x4000000, 0x8000008, 0x3, cnt, 0);
         assert!(tfx.is_some());
         let mut tfx = tfx.unwrap();
 
@@ -397,13 +373,7 @@ mod test {
     fn test_dma_transfer_iterate_inc_inc_repeat() {
         let cnt = DmaControl::from(0x8660);
         println!("{:?}", cnt);
-        let tfx = DmaTransfer::create_dma_transfer(
-            0x4000000,
-            0x8000008,
-            0x3,
-            cnt,
-            0
-        );
+        let tfx = DmaTransfer::create_dma_transfer(0x4000000, 0x8000008, 0x3, cnt, 0);
         assert!(tfx.is_some());
         let mut tfx = tfx.unwrap();
 
@@ -412,5 +382,4 @@ mod test {
         assert_eq!(tfx.next(), Some((0x4000008, 0x8000010)));
         assert_eq!(tfx.next(), None);
     }
-
 }

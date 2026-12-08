@@ -25,7 +25,7 @@ impl SuiteReport {
             total: 0,
             failed: 0,
             passed: 0,
-            skipped: 0
+            skipped: 0,
         }
     }
 
@@ -72,7 +72,7 @@ pub struct TestError {
     #[serde(skip_serializing_if = "Option::is_none")]
     spsr: Option<HashMap<usize, Difference>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    mem: Option<HashMap<usize, (u32, u32)>>
+    mem: Option<HashMap<usize, (u32, u32)>>,
 }
 
 impl TestError {
@@ -91,49 +91,57 @@ impl TestError {
             und: None,
             cpsr: None,
             spsr: None,
-            mem: None
+            mem: None,
         }
     }
 
-    pub fn apply_differences(mut self, expected: Cpu, actual: Cpu, expected_mem: TestMemory, actual_mem: TestMemory) -> Self {
+    pub fn apply_differences(
+        mut self, expected: Cpu, actual: Cpu, expected_mem: TestMemory, actual_mem: TestMemory,
+    ) -> Self {
         // NOTE: Very rudimentry. Maybe make this a bit nicer?
         if expected_mem != actual_mem {
             let mut diffs: HashMap<usize, (u32, u32)> = HashMap::new();
             for (k, v) in expected_mem.memory.iter() {
                 if !actual_mem.memory.contains_key(k) {
-                    diffs.insert(*k<<2 ,(0, *v));
+                    diffs.insert(*k << 2, (0, *v));
                 } else if actual_mem.memory.get(k) != expected_mem.memory.get(k) {
-                    diffs.insert(*k<<2, (*actual_mem.memory.get(k).unwrap(), *v));
+                    diffs.insert(*k << 2, (*actual_mem.memory.get(k).unwrap(), *v));
                 }
             }
             for (k, v) in actual_mem.memory.iter() {
                 if !expected_mem.memory.contains_key(k) {
-                    diffs.insert(*k<<2, (*v, 0));
+                    diffs.insert(*k << 2, (*v, 0));
                 }
             }
             self.mem = Some(diffs);
         }
 
         if expected.cpsr != actual.cpsr {
-            self.add_cpsr_difference(Difference { actual: actual.cpsr, expected: expected.cpsr });
+            self.add_cpsr_difference(Difference {
+                actual: actual.cpsr,
+                expected: expected.cpsr,
+            });
         }
 
         if expected.instruction_address() != actual.instruction_address() {
-            self.instruction_address = Some(
-                Difference { actual: actual.instruction_address() as u32, expected: expected.instruction_address() as u32 }
-            );
+            self.instruction_address = Some(Difference {
+                actual: actual.instruction_address() as u32,
+                expected: expected.instruction_address() as u32,
+            });
         }
 
         if expected.fetch != actual.fetch {
-            self.fetch = Some(
-                Difference { actual: actual.fetch, expected: expected.fetch }
-            )
+            self.fetch = Some(Difference {
+                actual: actual.fetch,
+                expected: expected.fetch,
+            })
         }
 
         if expected.decode != actual.decode {
-            self.decode = Some(
-                Difference { actual: actual.decode, expected: expected.decode }
-            )
+            self.decode = Some(Difference {
+                actual: actual.decode,
+                expected: expected.decode,
+            })
         }
 
         for (idx, (a, e)) in zip(actual.registers, expected.registers).enumerate() {
@@ -143,7 +151,9 @@ impl TestError {
             }
         }
 
-        for (idx, (a, e)) in zip(actual.fiq_banked_gen_regs, expected.fiq_banked_gen_regs).enumerate() {
+        for (idx, (a, e)) in
+            zip(actual.fiq_banked_gen_regs, expected.fiq_banked_gen_regs).enumerate()
+        {
             if a != e {
                 let diff = Difference::new(a, e);
                 self.add_fiq_difference(idx, diff);

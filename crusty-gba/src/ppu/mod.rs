@@ -5,12 +5,16 @@ mod oam_attribute;
 mod window_control;
 
 use crate::utils::io_registers::{DISP_STAT, V_COUNT};
-use crate::{memory::{MemoryError, Memory}, utils::Bitable, SystemMemory};
-use bg_control::{bg_control0, bg_control1, bg_control2, bg_control3, BgControl};
-use disp_control::{display_control, DisplayControl};
+use crate::{
+    SystemMemory,
+    memory::{Memory, MemoryError},
+    utils::Bitable,
+};
+use bg_control::{BgControl, bg_control0, bg_control1, bg_control2, bg_control3};
+use disp_control::{DisplayControl, display_control};
 use oam_attribute::{
-    get_bg_palettes, get_obj_palettes, Colors, OamAttribute, RotationScaleParameter,
-    RotationScaleParameterBuilder,
+    Colors, OamAttribute, RotationScaleParameter, RotationScaleParameterBuilder, get_bg_palettes,
+    get_obj_palettes,
 };
 use tracing::{debug, error, info, trace, warn};
 // Base off of https://github.com/tuzz/game-loop
@@ -27,7 +31,7 @@ const WIDTH: usize = 240;
 const FRAME_BUFFER_0_START: u32 = 0x6000000;
 const BITMAP_OBJ_DATA_OFFSET: u32 = 0x14000;
 // Used for modes 4-5
-const FRAME_BUFFER_1_OFFSET: u32 = 0xA000;
+const FRAME_BUFFER_1_OFFSET: u32 = 0xa000;
 
 fn set_bit_high(ram: &mut SystemMemory, addr: usize, flag: u32) {
     let io_ram = ram.get_io_ram();
@@ -81,9 +85,7 @@ impl Ppu {
     }
 
     fn update_io_registers(
-        &mut self,
-        d_cycle: u32,
-        ram: &mut SystemMemory,
+        &mut self, d_cycle: u32, ram: &mut SystemMemory,
     ) -> Result<bool, MemoryError> {
         let new_v = self.update_h_count(d_cycle, ram)?;
         if new_v {
@@ -94,9 +96,7 @@ impl Ppu {
     }
 
     fn update_h_count(
-        &mut self,
-        d_cycle: u32,
-        ram: &mut SystemMemory,
+        &mut self, d_cycle: u32, ram: &mut SystemMemory,
     ) -> Result<bool, MemoryError> {
         let next_h_count = self.h_count + d_cycle;
         trace!("setting h_blank to {}", next_h_count);
@@ -219,10 +219,7 @@ impl Ppu {
 //   0600A000-06013FFF  40 KBytes Frame 1 buffer (only 37.5K used in Mode 4)
 //   06014000-06017FFF  16 KBytes OBJ Tiles
 fn display_mode_4(
-    ram: &SystemMemory,
-    disp_control: &DisplayControl,
-    palette: Colors,
-    pixels: &mut Vec<u8>,
+    ram: &SystemMemory, disp_control: &DisplayControl, palette: Colors, pixels: &mut Vec<u8>,
 ) {
     let start_idx = if !disp_control.display_frame_select {
         0
@@ -275,8 +272,7 @@ fn euclid_to_buffer_idx(x: usize, y: usize) -> usize {
 }
 
 fn get_bgs(
-    disp_control: &DisplayControl,
-    ram: &SystemMemory,
+    disp_control: &DisplayControl, ram: &SystemMemory,
 ) -> Result<Vec<BgControl>, MemoryError> {
     let mut bgs: Vec<BgControl> = Vec::new();
 
@@ -332,8 +328,7 @@ fn get_bgs(
 // Where do we start reading, and how many do we read?
 // We can't really return a buffer since it can be behind a background
 fn get_objs_and_params(
-    ram: &SystemMemory,
-    display_control: &DisplayControl,
+    ram: &SystemMemory, display_control: &DisplayControl,
 ) -> (Vec<OamAttribute>, Vec<RotationScaleParameter>) {
     let oam = ram.get_oam();
     let mut objs: Vec<OamAttribute> = Vec::new();

@@ -2,9 +2,9 @@ use crate::gba::cpu::Cpu;
 use crate::gba::system::SystemMemory;
 use crate::ppu::Ppu;
 use std::time::{Duration, Instant};
-use tracing::{event, Level, info};
+use tracing::{Level, event, info};
 use tracing_subscriber::filter::{LevelFilter, Targets};
-use tracing_subscriber::{reload::Handle, Registry};
+use tracing_subscriber::{Registry, reload::Handle};
 
 use pixels::{Pixels, SurfaceTexture};
 use winit::{
@@ -20,9 +20,7 @@ const WIDTH: u32 = 240;
 const HEIGHT: u32 = 160;
 
 pub fn run_gui(
-    mut cpu: Cpu,
-    mut memory: SystemMemory,
-    reload_handle: Handle<Targets, Registry>,
+    mut cpu: Cpu, mut memory: SystemMemory, reload_handle: Handle<Targets, Registry>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     event!(Level::INFO, "Runing GUI");
     let event_loop = EventLoop::new().unwrap();

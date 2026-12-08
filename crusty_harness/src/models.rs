@@ -1,7 +1,10 @@
 use std::collections::HashMap;
-use tracing::{error, debug, trace};
+use tracing::{debug, error, trace};
 
-use crusty::{Cpu, memory::{Memory, MemoryError}};
+use crusty::{
+    Cpu,
+    memory::{Memory, MemoryError},
+};
 use serde::{Deserialize, Serialize};
 
 use crate::report::TestError;
@@ -13,7 +16,7 @@ const BYTE: u32 = 0xff;
 #[derive(Debug, Deserialize)]
 pub struct Test {
     initial: CpuState,
-    #[serde(rename="final")]
+    #[serde(rename = "final")]
     end: CpuState,
     transactions: Vec<Transaction>,
     opcode: u32,
@@ -50,27 +53,30 @@ pub async fn run_test(t: Test, idx: usize, is_thumb: bool) -> Result<(), (usize,
         let exp_mem = final_mem.to_vec();
         trace!("Expected: \n{:x?}\nActual: \n{:x?}", exp_mem, act_mem);
         let te = TestError::new(t.opcode);
-        Err((idx, te.apply_differences(final_cpu, initial_cpu, final_mem, mem)))
+        Err((
+            idx,
+            te.apply_differences(final_cpu, initial_cpu, final_mem, mem),
+        ))
     }
 }
 
 #[derive(Debug, Deserialize)]
 struct CpuState {
-    #[serde(rename="R")]
+    #[serde(rename = "R")]
     registers: [u32; 16],
-    #[serde(rename="R_fiq")]
+    #[serde(rename = "R_fiq")]
     r_fiq: [u32; 7],
-    #[serde(rename="R_svc")]
+    #[serde(rename = "R_svc")]
     r_svc: [u32; 2],
-    #[serde(rename="R_abt")]
+    #[serde(rename = "R_abt")]
     r_abt: [u32; 2],
-    #[serde(rename="R_irq")]
+    #[serde(rename = "R_irq")]
     r_irq: [u32; 2],
-    #[serde(rename="R_und")]
+    #[serde(rename = "R_und")]
     r_und: [u32; 2],
-    #[serde(rename="CPSR")]
+    #[serde(rename = "CPSR")]
     cpsr: u32,
-    #[serde(rename="SPSR")]
+    #[serde(rename = "SPSR")]
     spsr: [u32; 5],
     pipeline: [u32; 2],
     access: u32,
@@ -107,13 +113,13 @@ pub struct Transaction {
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct TestMemory {
-    pub memory: HashMap<usize, u32>
+    pub memory: HashMap<usize, u32>,
 }
 
 impl TestMemory {
     pub fn new(transactions: &Vec<Transaction>) -> TestMemory {
         let mut x = Self {
-            memory: HashMap::new()
+            memory: HashMap::new(),
         };
         for t in transactions {
             if t.kind == 1 || t.kind == 0 {
@@ -122,7 +128,10 @@ impl TestMemory {
                     error!("Memory already has this item!")
                 }
 
-                trace!("Writing data: {:x} to addr: {:x}, size: {}", t.data, t.addr, t.size);
+                trace!(
+                    "Writing data: {:x} to addr: {:x}, size: {}",
+                    t.data, t.addr, t.size
+                );
 
                 if t.size == 4 {
                     let _ = x.write_word(t.addr, t.data);
@@ -139,7 +148,12 @@ impl TestMemory {
     }
 
     fn to_vec(&self) -> Vec<(usize, u32)> {
-        let mut v = self.memory.clone().into_iter().map(|(k, v)| (k << 2, v)).collect::<Vec<(usize, u32)>>();
+        let mut v = self
+            .memory
+            .clone()
+            .into_iter()
+            .map(|(k, v)| (k << 2, v))
+            .collect::<Vec<(usize, u32)>>();
         v.sort();
         v
     }
@@ -161,7 +175,9 @@ impl TestMemory {
         }
     }
 
-    fn write_with_mask(&mut self, address: usize, block: u32, mask: u32) -> Result<(), crusty::memory::MemoryError> {
+    fn write_with_mask(
+        &mut self, address: usize, block: u32, mask: u32,
+    ) -> Result<(), crusty::memory::MemoryError> {
         // NOTE: This already happens by default in system gba memory
         let address = address & WORD as usize;
         let i = address >> 2;
@@ -169,7 +185,8 @@ impl TestMemory {
         let old_data = self.read_word(address)?;
         let new_data = (old_data & !(mask << shift)) | ((block & mask) << shift);
 
-        self.memory.entry(i)
+        self.memory
+            .entry(i)
             .and_modify(|k| *k = new_data)
             .or_insert(new_data);
         Ok(())
@@ -222,7 +239,7 @@ impl Memory for TestMemory {
 
     fn read_byte_sign_ex(&self, address: usize) -> Result<u32, MemoryError> {
         let res = self.read_byte(address)? as i32;
-        Ok(((res << 24) >> 24) as u32) 
+        Ok(((res << 24) >> 24) as u32)
     }
 
     fn read_halfword_sign_ex(&self, address: usize) -> Result<u32, MemoryError> {
@@ -245,7 +262,6 @@ impl Memory for TestMemory {
     }
 
     fn copy_word(&mut self, _source: usize, _dest: usize) -> Result<(), MemoryError> {
-        todo!()    
+        todo!()
     }
 }
-
